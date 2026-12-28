@@ -318,6 +318,8 @@ async function urlPatternScenario() {
       return eq((await find()).readIdleTimeoutSeconds ?? null, null, 'stored timeout');
     });
     await page.eval(`__e2e.setLabel('Upload idle timeout (seconds)', '300', __e2e.dialog())`);
+    await page.eval(`__e2e.setLabel('Minimum upload rate (bytes/s)', '0', __e2e.dialog())`);
+    await page.eval(`__e2e.setLabel('Largest write (KiB)', '16', __e2e.dialog())`);
     await page.eval(`__e2e.click('[role="tab"]', 'Locations', __e2e.dialog())`);
     await page.waitFor('the locations', `!!__e2e.control('URL pattern', __e2e.dialog())`);
     await page.eval(`__e2e.control('Ignore case', __e2e.dialog()).click()`);
@@ -331,6 +333,10 @@ async function urlPatternScenario() {
         ['/v2', null, '/files/:id/*', true, false, 300, null],
         'saved locations',
       );
+    });
+    await check(S, ['TIMEOUT-3'], 'the saved host carries its own rates (0 = no minimum) and largest write, and leaves the other rate empty', async () => {
+      const h = await find();
+      return eq([h.readMinRateBytes, h.writeMinRateBytes ?? null, h.maxWriteChunkKb], [0, null, 16], 'saved limits');
     });
   });
 }
@@ -505,6 +511,10 @@ async function requestLimitsScenario() {
     });
     await page.eval(`__e2e.setLabel('Proxy-Status name', 'edge01.example.com')`);
     await page.eval(`__e2e.setLabel('Minimum upload rate (bytes/s)', '500')`);
+    await page.eval(`__e2e.setLabel('Largest write (KiB)', '32')`);
+    await page.eval(
+      `(() => { const el = __e2e.control('Certificates without a site'); for (const n of ['bad..name', 'mail.example.com']) { __e2e.set(el, n); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); } return true; })()`,
+    );
     await page.eval(`__e2e.setLabel('Rotate access logs every (days)', '7')`);
     await page.eval(
       `(() => { const el = __e2e.control('Cookies hashed in access logs'); for (const n of ['a=b', 'ASP.NET_SessionId']) { __e2e.set(el, n); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); } return true; })()`,
@@ -518,8 +528,8 @@ async function requestLimitsScenario() {
       await until('the save', async () => (await stored()).maxRequestHeaderKb === 64, 8_000);
       const s = await stored();
       return eq(
-        [s.maxRequestHeaderKb, s.readIdleTimeoutSeconds, s.writeIdleTimeoutSeconds, s.keptRequestHeaders, s.proxyStatusName, s.accessLogRollDays, s.accessLogHashedCookies, s.readMinRateBytes, s.writeMinRateBytes ?? null],
-        [64, 120, 30, ['SM_USER', 'webhook_*'], 'edge01.example.com', 7, ['ASP.NET_SessionId'], 500, null],
+        [s.maxRequestHeaderKb, s.readIdleTimeoutSeconds, s.writeIdleTimeoutSeconds, s.keptRequestHeaders, s.proxyStatusName, s.accessLogRollDays, s.accessLogHashedCookies, s.readMinRateBytes, s.writeMinRateBytes ?? null, s.maxWriteChunkKb, s.certificateNames],
+        [64, 120, 30, ['SM_USER', 'webhook_*'], 'edge01.example.com', 7, ['ASP.NET_SessionId'], 500, null, 32, ['mail.example.com']],
         'stored settings',
       );
     });

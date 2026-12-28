@@ -354,6 +354,7 @@ internal static class SettingsEndpoints
         next.AccessLogHashedCookies = (next.AccessLogHashedCookies ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.Ordinal).ToList();
         next.ProxyStatusName = string.IsNullOrWhiteSpace(next.ProxyStatusName) ? null : next.ProxyStatusName.Trim();
         next.KeptRequestHeaders = (next.KeptRequestHeaders ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        next.CertificateNames = (next.CertificateNames ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => NetUtil.NormalizeDomain(x) ?? x.Trim()).Distinct().ToList();
         next.AcmeEmail = next.AcmeEmail?.Trim() ?? "";
         next.AdminListen = next.AdminListen?.Trim() ?? "";
         next.LogLevel = next.LogLevel?.Trim().ToLowerInvariant() ?? "info";

@@ -110,6 +110,8 @@ The hosts are created together and applied. If any draft is invalid, or a domain
 | `header` (response headers) | Response header rules. |
 | `log` | Access log on. |
 | `log_level` with a path matcher, or without a matcher | Rules under **Log level by path**. A `log_level` without a matcher becomes a rule for `*`. Caddy lets the last matching line win, so the rules are listed in reverse order. |
+| `timeouts` without a matcher | The host's idle timeouts, minimum transfer rates and largest write. A value that is not a whole number of seconds or KiB keeps the directive as an advanced route. |
+| `reverse_proxy` with a `url_pattern` matcher | A URL pattern location of the proxy host. A matcher with `base_url` is kept as an advanced route. |
 | `tls internal` | Internal TLS. |
 
 Sites served over HTTPS get ACME certificates. A site that is also served over plain HTTP becomes one host with **Force HTTPS** off.
@@ -120,6 +122,7 @@ Sites served over HTTPS get ACME certificates. A site that is also served over p
 - Server options. Use **Server options (JSON)** in [Caddy settings](caddy-settings.md#advanced).
 - Sites without a host name, for example `:8080 { … }`. The manager serves hosts by name.
 - Sites on other ports: the imported host is served on the configured HTTP or HTTPS port instead.
+- `tls_automate_names` and `proxy_status_name`: the warning names the values, so that you can enter them in **Settings › Caddy** under **Certificates without a site** and **Proxy-Status name**.
 - ACME settings (e-mail, CA, DNS challenge). Set them in [ACME settings](acme.md).
 - Certificate files from `tls <cert> <key>`: the draft uses ACME, and its notes tell you to add the files under [Certificates](certificates.md) and switch the host to custom TLS.
 - Options of `reverse_proxy`, `file_server`, `browse` and health checks that have no field in the manager. They are ignored with a warning.

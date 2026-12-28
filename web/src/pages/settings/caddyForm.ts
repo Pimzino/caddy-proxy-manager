@@ -147,7 +147,16 @@ export function keptRequestHeaderError(entry: string): string | null {
 }
 
 export const MIN_RATE_BYTES = { min: 1, max: 1_000_000_000 } as const;
+export const WRITE_CHUNK_KB = { min: 1, max: 16384 } as const;
 export const ACCESS_LOG_ROLL_DAYS = { min: 1, max: 365 } as const;
+
+/** Why an entry of "Certificates without a site" is refused, or null (mirrors NetUtil.IsValidDomain; the server decides). */
+export function certificateNameError(name: string): string | null {
+  const n = name.trim().replace(/\.$/, '');
+  if (/^[0-9a-f:.[\]]+$/i.test(n) && (n.includes(':') || /^\d+(\.\d+){3}$/.test(n))) return null; // IP address
+  const host = n.startsWith('*.') ? n.slice(2) : n;
+  return n.length <= 253 && host.split('.').every((l) => /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/i.test(l)) && !/(^|\.)\d+$/.test(host) ? null : 'not a valid name';
+}
 
 /** Why an entry is not a cookie name, or null (mirrors CaddyConfigGenerator.IsCookieName). */
 export function cookieNameError(name: string): string | null {
@@ -172,6 +181,7 @@ export function validateRequestLimits(f: CaddySettingsInput): FieldErrors {
   if (!inRange(f.writeIdleTimeoutSeconds, IDLE_TIMEOUT_SECONDS)) e.writeIdleTimeoutSeconds = `Enter ${IDLE_TIMEOUT_SECONDS.min} to ${IDLE_TIMEOUT_SECONDS.max} seconds, or leave empty.`;
   if (!inRange(f.readMinRateBytes, MIN_RATE_BYTES)) e.readMinRateBytes = 'Enter 1 or more bytes per second, or leave empty.';
   if (!inRange(f.writeMinRateBytes, MIN_RATE_BYTES)) e.writeMinRateBytes = 'Enter 1 or more bytes per second, or leave empty.';
+  if (!inRange(f.maxWriteChunkKb, WRITE_CHUNK_KB)) e.maxWriteChunkKb = `Enter ${WRITE_CHUNK_KB.min} to ${WRITE_CHUNK_KB.max} KiB, or leave empty.`;
   if (!inRange(f.accessLogRollDays, ACCESS_LOG_ROLL_DAYS)) e.accessLogRollDays = `Enter ${ACCESS_LOG_ROLL_DAYS.min} to ${ACCESS_LOG_ROLL_DAYS.max} days, or leave empty.`;
   const ps = proxyStatusNameError(f.proxyStatusName);
   if (ps) e.proxyStatusName = ps;

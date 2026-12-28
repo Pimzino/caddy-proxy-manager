@@ -106,6 +106,11 @@ export interface SiteHostFields {
   readIdleTimeoutSeconds?: number | null;
   /** Download idle timeout of this host in seconds; null/absent = the value from Settings › Caddy. Caddy v2.11.6+. */
   writeIdleTimeoutSeconds?: number | null;
+  /** Minimum rates of this host in bytes per second; 0 = no minimum, null/absent = the value from Settings › Caddy. Caddy v2.11.6+. */
+  readMinRateBytes?: number | null;
+  writeMinRateBytes?: number | null;
+  /** Largest single write to a client in KiB for this host; null/absent = the value from Settings › Caddy. Caddy v2.11.6+. */
+  maxWriteChunkKb?: number | null;
   responseHeaders: HeaderOp[];
 
   upstreams: Upstream[];
@@ -288,6 +293,10 @@ export interface CaddySettings {
   readMinRateBytes?: number | null;
   /** Abort a response the client reads slower than this many bytes per second on average; null/absent = no minimum. Caddy v2.11.6+. */
   writeMinRateBytes?: number | null;
+  /** Largest single write to a client in KiB; null/absent = Caddy default (64). Caddy v2.11.6+. */
+  maxWriteChunkKb?: number | null;
+  /** Names Caddy manages certificates for although no host serves them. */
+  certificateNames: string[];
   /** Client request headers with "_" or "." in the name that Caddy keeps instead of dropping; a trailing * is a prefix. Caddy v2.11.6+. */
   keptRequestHeaders: string[];
   /** Name of this proxy in the Proxy-Status header of a refused incremental message; null/absent = no header. Caddy v2.11.7+. */

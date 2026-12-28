@@ -99,6 +99,9 @@ export function newHost(kind: HostKind): SiteHostFields {
     accessLogLevels: [],
     readIdleTimeoutSeconds: null,
     writeIdleTimeoutSeconds: null,
+    readMinRateBytes: null,
+    writeMinRateBytes: null,
+    maxWriteChunkKb: null,
     responseHeaders: [],
     upstreams: kind === 'proxy' ? [newUpstream()] : [],
     loadBalancing: 'roundRobin',
@@ -157,6 +160,9 @@ export function toPayload(h: SiteHostFields): SiteHostFields {
     accessListId: trimOrNull(h.accessListId),
     readIdleTimeoutSeconds: h.readIdleTimeoutSeconds == null || Number.isNaN(h.readIdleTimeoutSeconds) ? null : h.readIdleTimeoutSeconds,
     writeIdleTimeoutSeconds: h.writeIdleTimeoutSeconds == null || Number.isNaN(h.writeIdleTimeoutSeconds) ? null : h.writeIdleTimeoutSeconds,
+    readMinRateBytes: h.readMinRateBytes == null || Number.isNaN(h.readMinRateBytes) ? null : h.readMinRateBytes,
+    writeMinRateBytes: h.writeMinRateBytes == null || Number.isNaN(h.writeMinRateBytes) ? null : h.writeMinRateBytes,
+    maxWriteChunkKb: h.maxWriteChunkKb == null || Number.isNaN(h.maxWriteChunkKb) ? null : h.maxWriteChunkKb,
     accessLogLevels: h.accessLogLevels.map((r) => ({ ...r, path: r.path.trim() })),
     upstreams: cleanUpstreams(h.upstreams),
     locations: h.locations.map((l) =>
@@ -258,6 +264,12 @@ export function validateHost(h: SiteHostFields, ctx: HostValidationContext = {})
     const v = h[key];
     if (v != null && !Number.isNaN(v) && !(Number.isInteger(v) && v >= 1 && v <= 3600)) e[key] = 'Enter 1 to 3600 seconds, or leave empty.';
   }
+  for (const key of ['readMinRateBytes', 'writeMinRateBytes'] as const) {
+    const v = h[key];
+    if (v != null && !Number.isNaN(v) && !(Number.isInteger(v) && v >= 0 && v <= 1_000_000_000)) e[key] = 'Enter bytes per second, 0 for no minimum, or leave empty.';
+  }
+  const chunk = h.maxWriteChunkKb;
+  if (chunk != null && !Number.isNaN(chunk) && !(Number.isInteger(chunk) && chunk >= 1 && chunk <= 16384)) e.maxWriteChunkKb = 'Enter 1 to 16384 KiB, or leave empty.';
   if (h.kind === 'redirect') {
     if (!h.redirectTarget?.trim()) e.redirectTarget = 'Enter the URL to redirect to.';
     else if (!isAbsoluteHttpUrl(h.redirectTarget))
@@ -306,6 +318,9 @@ const TAB_OF_FIELD: Record<string, HostTab> = {
   accessLogLevels: 'advanced',
   readIdleTimeoutSeconds: 'advanced',
   writeIdleTimeoutSeconds: 'advanced',
+  readMinRateBytes: 'advanced',
+  writeMinRateBytes: 'advanced',
+  maxWriteChunkKb: 'advanced',
   notes: 'advanced',
 };
 

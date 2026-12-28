@@ -127,6 +127,14 @@ public sealed class SiteHost : Entity
     /// </summary>
     public int? ReadIdleTimeoutSeconds { get; set; }
     public int? WriteIdleTimeoutSeconds { get; set; }
+    /// <summary>
+    /// Minimum transfer rates (bytes per second, averaged from the start) and largest single write (KiB) for this host
+    /// instead of the ones in CaddySettings. null = the value from CaddySettings; rate 0 = no minimum for this host.
+    /// Caddy v2.11.6+ (handler "timeouts").
+    /// </summary>
+    public int? ReadMinRateBytes { get; set; }
+    public int? WriteMinRateBytes { get; set; }
+    public int? MaxWriteChunkKb { get; set; }
     /// <summary>Enable gzip + zstd response compression.</summary>
     public bool Compression { get; set; } = true;
     public string? AccessListId { get; set; }

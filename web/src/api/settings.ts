@@ -33,6 +33,8 @@ export function caddySettingsInput(s: CaddySettings): CaddySettingsInput {
     writeIdleTimeoutSeconds: rest.writeIdleTimeoutSeconds ?? null,
     readMinRateBytes: rest.readMinRateBytes ?? null,
     writeMinRateBytes: rest.writeMinRateBytes ?? null,
+    maxWriteChunkKb: rest.maxWriteChunkKb ?? null,
+    certificateNames: rest.certificateNames ?? [],
     keptRequestHeaders: rest.keptRequestHeaders ?? [],
     proxyStatusName: rest.proxyStatusName ?? null,
     accessLogRollDays: rest.accessLogRollDays ?? null,

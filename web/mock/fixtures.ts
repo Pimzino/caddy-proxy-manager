@@ -622,6 +622,7 @@ export function createState(): MockState {
       defaultSite: 'notFound',
       trustedProxies: [],
       keptRequestHeaders: [],
+      certificateNames: [],
       accessLogHashedCookies: [],
       logLevel: 'info',
       adminListen: '127.0.0.1:2019',

@@ -53,6 +53,8 @@ import {
   IDLE_TIMEOUT_SECONDS,
   keptRequestHeaderError,
   MIN_RATE_BYTES,
+  WRITE_CHUNK_KB,
+  certificateNameError,
   nodeLocalErrors,
   REQUEST_HEADER_KB,
   round3Payload,
@@ -178,7 +180,7 @@ function validateCaddy(f: CaddySettingsInput, settings: CaddySettings): FieldErr
 /** Field keys the Caddy settings form shows next to a field; other server errors go to a summary. */
 const CADDY_FIELDS = [
   'acmeEmail', 'customAcmeDirectory', 'customAcmeRootPath', 'eabKeyId', 'disableTlsAlpnChallenge', 'httpPort', 'httpsPort', 'publicHttpsPort',
-  'bindAddresses', 'defaultRedirectUrl', 'trustedProxies', 'maxRequestHeaderKb', 'readIdleTimeoutSeconds', 'writeIdleTimeoutSeconds', 'readMinRateBytes', 'writeMinRateBytes', 'keptRequestHeaders', 'proxyStatusName', 'accessLogRollDays',
+  'bindAddresses', 'defaultRedirectUrl', 'trustedProxies', 'maxRequestHeaderKb', 'readIdleTimeoutSeconds', 'writeIdleTimeoutSeconds', 'readMinRateBytes', 'writeMinRateBytes', 'maxWriteChunkKb', 'certificateNames', 'keptRequestHeaders', 'proxyStatusName', 'accessLogRollDays',
   'accessLogHashedCookies',
   'logLevel', 'certificateStorePath', 'adminListen', 'serverOptionsJson',
   ...PLUGIN_FIELDS,
@@ -262,6 +264,7 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
         writeIdleTimeoutSeconds: optionalNumber(form.writeIdleTimeoutSeconds),
         readMinRateBytes: optionalNumber(form.readMinRateBytes),
         writeMinRateBytes: optionalNumber(form.writeMinRateBytes),
+        maxWriteChunkKb: optionalNumber(form.maxWriteChunkKb),
         accessLogRollDays: optionalNumber(form.accessLogRollDays),
         proxyStatusName: form.proxyStatusName?.trim() || null,
       });
@@ -330,6 +333,19 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
               {!managed && noChallengeLeft(form, settings) && (
                 <Callout tone={errors.disableTlsAlpnChallenge ? 'danger' : 'warning'}>{NO_CHALLENGE_TEXT}</Callout>
               )}
+              <Field
+                label="Certificates without a site"
+                error={fieldError(errors, 'certificateNames')}
+                hint="Names Caddy gets and renews certificates for although no host here serves them, for example mail.example.com for a mail server. Internal names such as server.local get one from Caddy’s internal CA."
+              >
+                <ChipInput
+                  value={form.certificateNames}
+                  onChange={(v) => set('certificateNames', v)}
+                  placeholder="mail.example.com"
+                  validate={certificateNameError}
+                  disabled={!isAdmin || managed}
+                />
+              </Field>
             </Replicated>
           </FormSection>
           <span hidden />
@@ -493,6 +509,19 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
                     max={MIN_RATE_BYTES.max}
                     value={form.writeMinRateBytes}
                     onValueChange={(v) => set('writeMinRateBytes', Number.isNaN(v) ? null : v)}
+                  />
+                </Field>
+                <Field
+                  label="Largest write (KiB)"
+                  error={errors.maxWriteChunkKb}
+                  hint="How much Caddy sends to a client in one go. Each such write must finish within the download idle timeout, so a smaller value lets slower clients finish."
+                >
+                  <NumberInput
+                    min={WRITE_CHUNK_KB.min}
+                    max={WRITE_CHUNK_KB.max}
+                    placeholder="64"
+                    value={form.maxWriteChunkKb}
+                    onValueChange={(v) => set('maxWriteChunkKb', Number.isNaN(v) ? null : v)}
                   />
                 </Field>
               </div>

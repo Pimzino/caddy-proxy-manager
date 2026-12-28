@@ -12,10 +12,14 @@ namespace CaddyManager.Config.Endpoints;
 
 internal static class HostEndpoints
 {
-    /// <summary>The installed Caddy modules when the host uses the DNS challenge (to check the provider plugin); else null.</summary>
-    private static async Task<IReadOnlyCollection<string>?> DnsModulesAsync(HttpContext http, SiteHost host, IStore store)
+    /// <summary>
+    /// The installed Caddy modules when validation needs them: the host uses the DNS challenge (provider plugin), or its
+    /// custom routes have a request_body handler (fields removed in v2.11.6). Else null.
+    /// </summary>
+    private static async Task<IReadOnlyCollection<string>?> ModulesAsync(HttpContext http, SiteHost host, IStore store)
     {
-        if (!CaddyConfigGenerator.UsesDnsChallenge(host, store.GetSettings<CaddySettings>())) return null;
+        if (!CaddyConfigGenerator.UsesDnsChallenge(host, store.GetSettings<CaddySettings>())
+            && host.AdvancedRoutesJson?.Contains("request_body", StringComparison.Ordinal) != true) return null;
         if (http.RequestServices.GetService<CaddyConfigService>() is not { } config) return null;
         try
         {
@@ -58,7 +62,7 @@ internal static class HostEndpoints
             body.CreatedAt = body.UpdatedAt = DateTime.UtcNow;
             ModelValidation.Normalize(body);
             if (await EndpointSecurity.CheckHostAsync(http, body, null, store) is { } denied) return denied;
-            if (ModelValidation.Validate(body, store, http.RequestServices.GetService<ISecretProtector>(), await DnsModulesAsync(http, body, store)) is { } problem) return problem;
+            if (ModelValidation.Validate(body, store, http.RequestServices.GetService<ISecretProtector>(), await ModulesAsync(http, body, store)) is { } problem) return problem;
 
             var col = store.Col<SiteHost>();
             var isAdmin = await EndpointSecurity.IsAdminAsync(http);
@@ -83,7 +87,7 @@ internal static class HostEndpoints
             body.UpdatedAt = DateTime.UtcNow;
             ModelValidation.Normalize(body);
             if (await EndpointSecurity.CheckHostAsync(http, body, existing, store) is { } denied) return denied;
-            if (ModelValidation.Validate(body, store, http.RequestServices.GetService<ISecretProtector>(), await DnsModulesAsync(http, body, store)) is { } problem) return problem;
+            if (ModelValidation.Validate(body, store, http.RequestServices.GetService<ISecretProtector>(), await ModulesAsync(http, body, store)) is { } problem) return problem;
 
             var isAdmin = await EndpointSecurity.IsAdminAsync(http);
             return await ConfigTransaction.RunAsync(http, $"Host updated: {Name(body)}",

@@ -53,6 +53,12 @@ public sealed class CaddySettings : ISettingsDocument
     public string? CustomAcmeRootPath { get; set; }
     public bool DisableHttpChallenge { get; set; }
     public bool DisableTlsAlpnChallenge { get; set; }
+    /// <summary>
+    /// Names (wildcards allowed) Caddy obtains and renews certificates for although no host here serves them, e.g. for a
+    /// mail server that reads the files (Caddyfile option tls_automate_names, v2.11.6; tls.certificates.automate). Names
+    /// a public CA cannot certify get a certificate from Caddy's internal CA.
+    /// </summary>
+    public List<string> CertificateNames { get; set; } = new();
 
     // Listeners
     public int HttpPort { get; set; } = 80;
@@ -95,6 +101,11 @@ public sealed class CaddySettings : ISettingsDocument
     public int? ReadMinRateBytes { get; set; }
     /// <summary>The same for responses the client reads too slowly (write_min_rate). null = no minimum.</summary>
     public int? WriteMinRateBytes { get; set; }
+    /// <summary>
+    /// Most KiB Caddy writes to a client in one go (max_write_chunk, Caddy v2.11.6+). The download idle timeout must
+    /// cover one such write, so a smaller value lets slower clients finish. null = Caddy default (64 KiB).
+    /// </summary>
+    public int? MaxWriteChunkKb { get; set; }
     /// <summary>
     /// Client request headers with "_" or "." in the name that Caddy keeps instead of dropping (expected_underscore_headers /
     /// expected_dot_headers, Caddy v2.11.6+). Exact names, or a prefix ending in "*" (the prefix must contain "_" or ".").

@@ -22,6 +22,8 @@ public static partial class CaddyConfigGenerator
     public const int MaxIdleTimeoutSeconds = 3600;
     /// <summary>Upper bound of the minimum transfer rates (1 GB/s; CaddySettings.ReadMinRateBytes / WriteMinRateBytes).</summary>
     public const int MaxMinRateBytes = 1_000_000_000;
+    /// <summary>Upper bound of the largest single write (CaddySettings.MaxWriteChunkKb / SiteHost.MaxWriteChunkKb).</summary>
+    public const int MaxWriteChunkKb = 16 * 1024;
     /// <summary>Upper bound of CaddySettings.AccessLogRollDays.</summary>
     public const int MaxAccessLogRollDays = 365;
     /// <summary>First Caddy release whose file writer has roll_interval.</summary>
@@ -239,7 +241,7 @@ public static partial class CaddyConfigGenerator
         var apps = new JsonObject { ["http"] = httpApp };
         var tls = TlsApp(sites, ctx);
         if (tls is not null) apps["tls"] = tls;
-        if (sites.Any(x => x.Host.Tls == TlsMode.Internal))
+        if (sites.Any(x => x.Host.Tls == TlsMode.Internal) || CertificateNamesWithoutSite(sites, s).Any(n => n.Tls == TlsMode.Internal))
         {
             // A headless service must never try to modify OS trust stores; distribute the root via GPO instead.
             apps["pki"] = new JsonObject
@@ -1593,28 +1595,32 @@ public static partial class CaddyConfigGenerator
     /// https://caddyserver.com/docs/json/apps/http/servers/ ; https://github.com/caddyserver/caddy/releases/tag/v2.11.6
     /// </summary>
     /// <summary>
-    /// Per-host idle timeouts (SiteHost.ReadIdleTimeoutSeconds / WriteIdleTimeoutSeconds).
+    /// Per-host idle timeouts (SiteHost.ReadIdleTimeoutSeconds / WriteIdleTimeoutSeconds), minimum transfer rates and
+    /// largest single write (SiteHost.ReadMinRateBytes / WriteMinRateBytes / MaxWriteChunkKb).
     /// Up to v2.11.7 Caddy's per-route "timeouts" handler only takes effect when the matching server-wide timeout is
     /// disabled: the server-wide one is applied after it on every read and write and so takes precedence, and two
     /// handlers in one chain behave the same way. v2.11.8 gives the handler (the innermost one) precedence (caddy PR
     /// #8121); the plan below works with both, so v2.11.6 and v2.11.7 keep working. As soon as one enabled host sets
     /// its own value for a direction, that direction is planned per host: the servers get read_idle_timeout / write_idle_timeout "-1s", and EVERY request route (each
     /// host, the HTTPS redirects, the default site) starts with exactly one "timeouts" handler carrying the host's
-    /// value, or the global one (CaddySettings, else Caddy's 1 minute) and the global minimum rate. Requests Caddy
+    /// values, or the global ones (CaddySettings, else Caddy's 1 minute, no minimum rate and 64 KiB). Caddy only
+    /// honours a rate or a chunk size together with the timeout of its direction, so that is always written too; up to
+    /// v2.11.7 a handler without a chunk size used 64 KiB, not the server's, so the global one is repeated. Requests Caddy
     /// answers before the routes run (ACME HTTP-01 challenges) have no idle timeout then; they have no body to stall.
     /// https://caddyserver.com/docs/caddyfile/directives/timeouts ; https://caddyserver.com/docs/caddyfile/options#timeouts
     /// https://github.com/caddyserver/caddy/blob/v2.11.7/modules/caddyhttp/timeouts/timeouts.go
     /// </summary>
     private static void PlanHostTimeouts(List<Site> sites, Ctx ctx)
     {
-        static bool Valid(int? v) => v is int x && x is >= 1 and <= MaxIdleTimeoutSeconds;
-        var read = sites.Where(x => Valid(x.Host.ReadIdleTimeoutSeconds)).ToList();
-        var write = sites.Where(x => Valid(x.Host.WriteIdleTimeoutSeconds)).ToList();
+        static bool Within(int? v, int min, int max) => v is int x && x >= min && x <= max;
+        var read = sites.Where(x => Within(x.Host.ReadIdleTimeoutSeconds, 1, MaxIdleTimeoutSeconds) || Within(x.Host.ReadMinRateBytes, 0, MaxMinRateBytes)).ToList();
+        var write = sites.Where(x => Within(x.Host.WriteIdleTimeoutSeconds, 1, MaxIdleTimeoutSeconds) || Within(x.Host.WriteMinRateBytes, 0, MaxMinRateBytes)
+                                     || Within(x.Host.MaxWriteChunkKb, 1, MaxWriteChunkKb)).ToList();
         if (read.Count + write.Count == 0) return;
         if (InstalledCaddyOlderThan(ctx.Input.InstalledVersion, RequestLimitsMinVersion))
         {
             foreach (var site in read.Concat(write).DistinctBy(x => x.Host.Id))
-                ctx.Warn($"Host '{site.Domains[0]}': the host's idle timeouts need Caddy {RequestLimitsMinVersion} or later (installed: {ctx.Input.InstalledVersion}); they were not applied.");
+                ctx.Warn($"Host '{site.Domains[0]}': the host's idle timeouts and transfer limits need Caddy {RequestLimitsMinVersion} or later (installed: {ctx.Input.InstalledVersion}); they were not applied.");
             return;
         }
         ctx.PerHostReadIdle = read.Count > 0;
@@ -1634,18 +1640,21 @@ public static partial class CaddyConfigGenerator
         if (!ctx.PerHostReadIdle && !ctx.PerHostWriteIdle) return route;
         var s = ctx.Input.Settings;
         static int? Valid(int? v, int max) => v is int x && x >= 1 && x <= max ? x : null;
+        // 0 on the host = no minimum for this host, whatever the global rate is.
+        static int? Rate(int? own, int? global) => own == 0 ? null : Valid(own, MaxMinRateBytes) ?? Valid(global, MaxMinRateBytes);
         var handler = new JsonObject { ["handler"] = "timeouts" };
         if (ctx.PerHostReadIdle)
         {
             var seconds = Valid(host?.ReadIdleTimeoutSeconds, MaxIdleTimeoutSeconds) ?? Valid(s.ReadIdleTimeoutSeconds, MaxIdleTimeoutSeconds) ?? DefaultIdleTimeoutSeconds;
             handler["read_timeout"] = seconds * 1_000_000_000L;
-            if (Valid(s.ReadMinRateBytes, MaxMinRateBytes) is int rate) handler["read_min_rate"] = rate;
+            if (Rate(host?.ReadMinRateBytes, s.ReadMinRateBytes) is int rate) handler["read_min_rate"] = rate;
         }
         if (ctx.PerHostWriteIdle)
         {
             var seconds = Valid(host?.WriteIdleTimeoutSeconds, MaxIdleTimeoutSeconds) ?? Valid(s.WriteIdleTimeoutSeconds, MaxIdleTimeoutSeconds) ?? DefaultIdleTimeoutSeconds;
             handler["write_timeout"] = seconds * 1_000_000_000L;
-            if (Valid(s.WriteMinRateBytes, MaxMinRateBytes) is int rate) handler["write_min_rate"] = rate;
+            if (Rate(host?.WriteMinRateBytes, s.WriteMinRateBytes) is int rate) handler["write_min_rate"] = rate;
+            if ((Valid(host?.MaxWriteChunkKb, MaxWriteChunkKb) ?? Valid(s.MaxWriteChunkKb, MaxWriteChunkKb)) is int chunk) handler["max_write_chunk"] = chunk * 1024;
         }
         route["handle"]!.AsArray().Insert(0, handler);
         return route;
@@ -1659,11 +1668,12 @@ public static partial class CaddyConfigGenerator
         var writeIdle = s.WriteIdleTimeoutSeconds is int w && w is >= 1 and <= MaxIdleTimeoutSeconds ? w : (int?)null;
         var readRate = s.ReadMinRateBytes is int rr && rr is >= 1 and <= MaxMinRateBytes ? rr : (int?)null;
         var writeRate = s.WriteMinRateBytes is int wr && wr is >= 1 and <= MaxMinRateBytes ? wr : (int?)null;
+        var chunkKb = s.MaxWriteChunkKb is int mc && mc is >= 1 and <= MaxWriteChunkKb ? mc : (int?)null;
         var (underscore, dot) = SplitKeptRequestHeaders(s);
         if (InstalledCaddyOlderThan(ctx.Input.InstalledVersion, RequestLimitsMinVersion))
         {
-            if (readIdle is not null || writeIdle is not null || readRate is not null || writeRate is not null)
-                ctx.Warn($"The idle timeout and minimum rate settings need Caddy {RequestLimitsMinVersion} or later (installed: {ctx.Input.InstalledVersion}); they were not applied.");
+            if (readIdle is not null || writeIdle is not null || readRate is not null || writeRate is not null || chunkKb is not null)
+                ctx.Warn($"The idle timeout, minimum rate and write size settings need Caddy {RequestLimitsMinVersion} or later (installed: {ctx.Input.InstalledVersion}); they were not applied.");
             if (underscore.Count + dot.Count > 0)
                 ctx.Warn($"'Request headers to keep' needs Caddy {RequestLimitsMinVersion} or later (installed: {ctx.Input.InstalledVersion}); the headers are still dropped.");
             return;
@@ -1680,6 +1690,7 @@ public static partial class CaddyConfigGenerator
         {
             if (writeIdle is int wi) srv["write_idle_timeout"] = wi + "s";
             if (writeRate is int wrate) srv["write_min_rate"] = wrate;
+            if (chunkKb is int chunk) srv["max_write_chunk"] = chunk * 1024;
         }
         if (underscore.Count > 0) srv["expected_underscore_headers"] = StringArray(underscore);
         if (dot.Count > 0) srv["expected_dot_headers"] = StringArray(dot);
@@ -1848,6 +1859,44 @@ public static partial class CaddyConfigGenerator
 
     // ------------------------------------------------------------------ TLS app
 
+    private static List<string> CleanCertificateNames(CaddySettings s) => (s.CertificateNames ?? [])
+        .Select(NetUtil.NormalizeDomain).Where(n => n is not null && NetUtil.IsValidDomain(n)).Select(n => n!)
+        .Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// CaddySettings.CertificateNames Caddy manages certificates for: all but those an enabled host serves with a custom
+    /// certificate. OwnPolicy is false when a host's automation policy already names it.
+    /// </summary>
+    private static List<(string Name, TlsMode Tls, bool OwnPolicy)> CertificateNamesWithoutSite(List<Site> sites, CaddySettings s)
+    {
+        var list = new List<(string, TlsMode, bool)>();
+        foreach (var name in CleanCertificateNames(s))
+        {
+            var host = sites.FirstOrDefault(x => x.Domains.Contains(name))?.Host.Tls;
+            if (host == TlsMode.Custom) continue;
+            var own = host is null or TlsMode.None;
+            list.Add((name, own ? (NeedsInternalCa(name, s) ? TlsMode.Internal : TlsMode.Acme) : host!.Value, own));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Names no public CA certifies, which Caddy itself gives to its internal issuer (certmagic SubjectQualifiesForPublicCert,
+    /// v0.25.6), plus names without a dot unless a custom ACME CA is used: a public CA always refuses those.
+    /// https://github.com/caddyserver/certmagic/blob/v0.25.6/certificates.go
+    /// </summary>
+    internal static bool NeedsInternalCa(string name, CaddySettings s)
+    {
+        if (NetUtil.TryParseIp(name.Trim('[', ']'), out var ip))
+            return System.Net.IPAddress.IsLoopback(ip) || InternalNetworks.Any(n => n.Contains(ip));
+        if (name == "localhost" || new[] { ".localhost", ".local", ".internal", ".home.arpa" }.Any(x => name.EndsWith(x, StringComparison.Ordinal))) return true;
+        return IsWildcard(name) ? name.Count(c => c == '.') < 2 : !name.Contains('.') && s.AcmeCa != AcmeCa.Custom;
+    }
+
+    private static readonly System.Net.IPNetwork[] InternalNetworks =
+        new[] { "0.0.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10", "fc00::/7" }
+            .Select(n => System.Net.IPNetwork.Parse(n)).ToArray();
+
     private static JsonObject? TlsApp(List<Site> sites, Ctx ctx)
     {
         var s = ctx.Input.Settings;
@@ -1895,6 +1944,16 @@ public static partial class CaddyConfigGenerator
             }
         }
 
+        // Names without a site (CaddySettings.CertificateNames): every one goes into the "automate" loader below, and gets
+        // the issuer a host of its kind would get. Names a host already has a policy for keep that policy (a second
+        // policy with the same subject is refused by Caddy).
+        foreach (var name in CleanCertificateNames(s).Where(n => sites.Any(x => x.Host.Tls == TlsMode.Custom && x.Domains.Contains(n))))
+            ctx.Warn($"'{name}' is listed under 'Certificates without a site', but an enabled host serves it with its own certificate; no certificate is obtained for it.");
+        var extraNames = CertificateNamesWithoutSite(sites, s);
+        var defaultDns = s.DefaultAcmeChallenge == AcmeChallengeType.Dns && providerConfigured;
+        acmeNames.AddRange(extraNames.Where(n => n is { OwnPolicy: true, Tls: TlsMode.Acme })
+            .Select(n => (n.Name, !NetUtil.TryParseIp(n.Name.Trim('[', ']'), out _) && (defaultDns || (IsWildcard(n.Name) && providerConfigured)))));
+
         // Since v2.10 Caddy serves a managed wildcard for covered subdomains instead of obtaining their own
         // certificates, unless the name is listed in the "automate" loader (tls.go Manage: managingWildcardFor looks
         // at the names being managed, not at whether the wildcard was ever issued). So an exact host is forced into
@@ -1904,11 +1963,13 @@ public static partial class CaddyConfigGenerator
         // https://github.com/caddyserver/caddy/releases/tag/v2.10.0 ; .../v2.11.7/modules/caddytls/tls.go (Manage)
         var managedWildcards = sites.Where(x => x.Host.Tls is TlsMode.Acme or TlsMode.Internal)
             .SelectMany(x => x.Domains.Where(IsWildcard).Select(w => (Wildcard: w, x.Host.Tls,
-                Issuable: x.Host.Tls == TlsMode.Internal || legacyDns || acmeNames.Any(a => a.Domain == w && a.Dns)))).ToList();
+                Issuable: x.Host.Tls == TlsMode.Internal || legacyDns || acmeNames.Any(a => a.Domain == w && a.Dns))))
+            .Concat(extraNames.Where(n => n.OwnPolicy && IsWildcard(n.Name)).Select(n => (Wildcard: n.Name, n.Tls,
+                Issuable: n.Tls == TlsMode.Internal || legacyDns || acmeNames.Any(a => a.Domain == n.Name && a.Dns)))).ToList();
         var automate = sites.Where(x => x.Host.Tls is TlsMode.Acme or TlsMode.Internal)
             .SelectMany(x => x.Domains.Where(d => !IsWildcard(d)).Select(d => (Domain: d, x.Host.Tls)))
             .Where(x => managedWildcards.Any(w => CoveredByWildcard(x.Domain, w.Wildcard) && (w.Tls != x.Tls || !w.Issuable)))
-            .Select(x => x.Domain).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
+            .Select(x => x.Domain).Concat(extraNames.Select(n => n.Name)).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
         if (automate.Count > 0)
         {
             var certsObj = tls["certificates"] as JsonObject ?? new JsonObject();
@@ -1918,6 +1979,7 @@ public static partial class CaddyConfigGenerator
 
         var policies = new JsonArray();
         var internalDomains = sites.Where(x => x.Host.Tls == TlsMode.Internal).SelectMany(x => x.Domains)
+            .Concat(extraNames.Where(n => n is { OwnPolicy: true, Tls: TlsMode.Internal }).Select(n => n.Name))
             .Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
         var httpDomains = acmeNames.Where(a => !a.Dns).Select(a => a.Domain).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
         var dnsDomains = acmeNames.Where(a => a.Dns).Select(a => a.Domain).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();

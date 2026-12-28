@@ -145,7 +145,9 @@ Since Caddy `v2.11.6`, Caddy limits requests more strictly than before. After an
 - A download that ends when the client stops reading for a minute. Raise **Download idle timeout (seconds)**.
 - An application no longer receives a request header with a dot in its name, such as `X.Trace`. Add it to **Request headers to keep**.
 
-All four are under **Settings › Caddy › Request limits and headers**. See [Caddy settings](caddy-settings.md#request-limits-and-headers).
+- A custom route with a `request_body` handler that sets `read_timeout` or `write_timeout` makes Caddy reject the configuration with `unknown field`, because Caddy removed these two fields. Set the idle timeouts of the host instead. See [Host options](host-options.md#idle-timeouts).
+
+The first four are under **Settings › Caddy › Request limits and headers**. See [Caddy settings](caddy-settings.md#request-limits-and-headers).
 
 ## Changes are refused after updating to Caddy v2.11.8
 
