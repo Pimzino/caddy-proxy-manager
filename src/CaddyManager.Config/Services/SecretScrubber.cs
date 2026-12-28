@@ -60,7 +60,7 @@ public sealed partial class SecretScrubber : ISecretScrubber
             try
             {
                 foreach (var v in SettingsSecrets.Read(_store.GetSettings<CaddySettings>(), _protector).Values()) _seen.Add(v);
-                foreach (var v in SettingsSecrets.ForwardProxyPasswords(_store.Col<SiteHost>().FindAll(), _protector).Values) _seen.Add(v);
+                foreach (var v in SettingsSecrets.HostSecrets(_store.Col<SiteHost>().FindAll(), _protector).Values) _seen.Add(v);
                 _variants = SettingsSecrets.Variants(_seen);
             }
             catch (Exception ex)

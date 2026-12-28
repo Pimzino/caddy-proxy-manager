@@ -233,6 +233,10 @@ public sealed class SiteHost : Entity
     public IEnumerable<UpstreamOptions> AllUpstreamOptions() => Kind != HostKind.Proxy ? [] :
         new[] { UpstreamOptions }.Concat((Locations ?? []).Select(l => l.UpstreamOptions)).OfType<UpstreamOptions>();
 
+    /// <summary>The protected secrets of the host, whichever option they belong to.</summary>
+    public IEnumerable<string> ProtectedSecrets() =>
+        AllUpstreamOptions().Select(o => o.ForwardProxyPasswordProtected).Append(Kind == HostKind.Proxy ? Balancing?.CookieSecretProtected : null).OfType<string>().Where(v => v.Length > 0);
+
     /// <summary>Certificates this host needs: the one it serves (custom TLS) and client certificates for its upstreams.</summary>
     public IEnumerable<string> UsedCertificateIds() =>
         (Tls == TlsMode.Custom ? new[] { CertificateId } : []).Concat(AllUpstreamOptions().Select(o => o.ClientCertificateId)).OfType<string>();

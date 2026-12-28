@@ -64,6 +64,7 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
                     upstreamOptions = domain.StartsWith("push1") ? new { forwardProxy = "url", forwardProxyUrl = "http://svc@proxy.lan:3128", forwardProxyPassword = "cluster-geheim", rewriteUri = "/v2" } : null,
                     maxRequestBodyKb = 2048, errorPages = new[] { new { status = "404", body = "replicated" } },
                     urlRules = new[] { new { paths = new[] { "/old" }, headers = new Dictionary<string, string> { ["X-A"] = "*" }, action = "redirect", target = "/new" } },
+                    loadBalancing = "cookie", balancing = new { cookieSecret = "cookie-geheim" },
                 }).OkJsonAsync("POST /api/hosts " + domain);
                 P.FakeFeed?.Raise("Host created");
             }
@@ -75,6 +76,8 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
             var (onPrimary, onNode) = (Options(P), Options(N));
             Assert.Equal(("/v2", "http://svc@proxy.lan:3128", null), (onNode.RewriteUri, onNode.ForwardProxyUrl, onNode.ForwardProxyPassword));
             Assert.NotEqual(onPrimary.ForwardProxyPasswordProtected, onNode.ForwardProxyPasswordProtected);
+            var secret = N.Store.Col<Core.Models.SiteHost>().FindAll().First().Balancing!.CookieSecretProtected!;
+            Assert.Equal("cookie-geheim", N.Services.GetRequiredService<Core.ISecretProtector>().Unprotect(secret));
             Assert.Equal("cluster-geheim", N.Services.GetRequiredService<Core.ISecretProtector>().Unprotect(onNode.ForwardProxyPasswordProtected!));
             var website = N.Store.Col<Core.Models.SiteHost>().FindAll().First();
             Assert.Equal((2048, "replicated", "/new", "*"), (website.MaxRequestBodyKb, website.ErrorPages.Single().Body, website.UrlRules.Single().Target, website.UrlRules.Single().Headers["X-A"]));

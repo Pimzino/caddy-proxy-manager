@@ -154,6 +154,8 @@ public static partial class CaddyConfigGenerator
         var sites = SelectSites(ctx);
         if (AcmeServerSite(sites, ctx) is { } acmeServer) sites.Add(acmeServer);
         PlanHostTimeouts(sites, ctx);
+        ctx.ManagedClientNames.UnionWith(ClientCertificateNames(sites)
+            .Where(n => sites.FirstOrDefault(x => x.Domains.Contains(n))?.Host is not ({ Tls: TlsMode.Custom } or { TlsOptions.OnDemand: true })));
 
         // ---- servers
         var httpsSites = new List<(Site Site, JsonObject Handler)>();
@@ -321,6 +323,8 @@ public static partial class CaddyConfigGenerator
 
         /// <summary>Idle timeouts are set per route instead of per server, for uploads / for responses (PlanHostTimeouts).</summary>
         public bool PerHostReadIdle { get; set; }
+        /// <summary>Client certificate names Caddy manages a certificate for (not those of hosts with their own or on-demand ones).</summary>
+        public HashSet<string> ManagedClientNames { get; } = new(StringComparer.Ordinal);
         public bool PerHostWriteIdle { get; set; }
 
         /// <summary>Statuses the current host has error pages for (codes and classes 4, 5).</summary>
@@ -1894,6 +1898,14 @@ public static partial class CaddyConfigGenerator
 
     // ------------------------------------------------------------------ TLS app
 
+    /// <summary>
+    /// Names whose certificates hosts present to their upstreams (UpstreamOptions.ClientCertificateName). Without a policy of
+    /// their own the reverse proxy would have them issued by Caddy's default CAs.
+    /// </summary>
+    private static List<string> ClientCertificateNames(List<Site> sites) => sites.SelectMany(x => x.Host.AllUpstreamOptions())
+        .Where(o => string.IsNullOrWhiteSpace(o.ClientCertificateId)).Select(o => NetUtil.NormalizeDomain(o.ClientCertificateName))
+        .Where(n => n is not null && NetUtil.IsValidDomain(n)).Select(n => n!).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
+
     private static List<string> CleanCertificateNames(CaddySettings s) => (s.CertificateNames ?? [])
         .Select(NetUtil.NormalizeDomain).Where(n => n is not null && NetUtil.IsValidDomain(n)).Select(n => n!)
         .Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
@@ -1907,6 +1919,7 @@ public static partial class CaddyConfigGenerator
         var list = new List<(string, TlsMode, bool)>();
         // The ECH public name needs a certificate too: clients with outdated ECH keys are answered with it.
         var names = CleanCertificateNames(s);
+        names.AddRange(ClientCertificateNames(sites).Except(names).ToList());
         if (EchPublicName(s) is { } ech && !names.Contains(ech) && sites.Any(x => x.Host.Tls != TlsMode.None)) names.Add(ech);
         foreach (var name in names)
         {

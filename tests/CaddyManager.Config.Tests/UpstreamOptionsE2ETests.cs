@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
@@ -183,12 +184,61 @@ public sealed class UpstreamOptionsE2ETests
         var cookie = first.Response.Headers.GetValues("Set-Cookie").Single();
         Assert.StartsWith("app_node=", cookie);
         Assert.Contains("Max-Age=3600", cookie);
-        Assert.Equal([first.Body], (await BodiesAsync(c, "c.test", 6, ("Cookie", cookie.Split(';')[0]))).Distinct()); // (2)
+        Assert.Equal([first.Body], (await BodiesAsync(c, "c.test", 6, ("Cookie", cookie.Split(';')[0]))).Distinct());
         var control = (await SendAsync(c, "d.test")).Response.Headers.GetValues("Set-Cookie").Single();
         Assert.StartsWith("lb=", control);
         Assert.DoesNotContain("Max-Age", control);
         Assert.Equal(200, (await SendAsync(c, "r.test")).Status);
         Assert.Contains("\"choose\":3", (await c.RunningConfigAsync()).ToJsonString());
+    }
+
+    /// <summary>
+    /// (1) the cookie does not depend on the secret, so anyone can compute it from an upstream address (control); (2) the secret
+    /// is readable in the database, the API or the redacted configuration; (3) it is lost when a host is saved without it, or
+    /// not removed by ""; (4) it survives a change to another policy.
+    /// </summary>
+    [CaddyFact]
+    public async Task Sticky_cookie_secret()
+    {
+        await using var a = await Backend.StartAsync();
+        SiteHost Make(string name, string? secret)
+        {
+            var h = Host(name, a.Port);
+            h.LoadBalancing = LoadBalancingPolicy.Cookie;
+            h.Balancing = new ProxyBalancing { CookieSecret = secret };
+            return h;
+        }
+        using var c = await RunAsync([Make("s.test", "krumme {lanke}"), Make("p.test", null)]);
+        async Task<string> Cookie(string host) => (await SendAsync(c, host)).Response.Headers.GetValues("Set-Cookie").Single().Split(';')[0]["lb=".Length..];
+        string Mac(string key) => Convert.ToHexStringLower(System.Security.Cryptography.HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes($"127.0.0.1:{a.Port}")));
+        Assert.Equal(Mac("krumme {lanke}"), await Cookie("s.test"));
+        Assert.Equal(Mac(""), await Cookie("p.test"));
+        Assert.DoesNotContain("krumme", ConfigRedactor.Redact(c.S.Config.BuildConfigJson()));
+        Assert.DoesNotContain("krumme", c.S.Provider.GetRequiredService<ISecretScrubber>().Scrub("bad krumme {lanke}"));
+        Assert.DoesNotContain("krumme", c.S.Store.Col<SiteHost>().FindAll().Single(h => h.Domains[0] == "s.test").Balancing!.CookieSecretProtected);
+
+        await using var api = ApiHost.Start(installBinary: true);
+        var created = await (await api.SendAsync(HttpMethod.Post, "/api/hosts/", Make("api.test", "krumme"))).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("krumme", created);
+        var item = JsonNode.Parse(created)!["item"]!.AsObject();
+        Assert.True(item["balancing"]!["hasCookieSecret"]!.GetValue<bool>());
+        string? Stored() => api.Store.Col<SiteHost>().FindById(item["id"]!.GetValue<string>()).Balancing?.CookieSecretProtected;
+        async Task Put(Action<JsonObject> change)
+        {
+            var body = item.DeepClone().AsObject();
+            change(body);
+            var r = await api.SendAsync(HttpMethod.Put, "/api/hosts/" + item["id"], body);
+            Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        }
+        var first = Stored();
+        await Put(_ => { });
+        Assert.Equal(first, Stored());
+        await Put(b => b["balancing"]!["cookieSecret"] = "");
+        Assert.Null(Stored());
+        await Put(b => b["balancing"]!["cookieSecret"] = "new");
+        Assert.NotNull(Stored());
+        await Put(b => b["loadBalancing"] = "roundRobin");
+        Assert.Null(Stored());
     }
 
     /// <summary>
@@ -221,7 +271,7 @@ public sealed class UpstreamOptionsE2ETests
             return list;
         }
         Assert.All(await Statuses("on.test", "PUT"), s => Assert.Equal(200, s)); // (1)
-        Assert.Contains(502, await Statuses("off.test", "PUT")); // (2)
+        Assert.Contains(502, await Statuses("off.test", "PUT"));
         Assert.Contains(502, await Statuses("on.test", "POST")); // (3)
         Assert.All(await Statuses("on.test", "GET"), s => Assert.Equal(200, s)); // (4)
     }
@@ -385,7 +435,7 @@ public sealed class UpstreamOptionsE2ETests
         var limited = Host("limit.test", single.Port);
         limited.PassiveHealthCheck = new PassiveHealthCheck { Enabled = true, MaxRequests = 1 };
         using var c = await RunAsync([Host("off.test", bad.Port, good.Port), on, kill, limited]);
-        Assert.Equal(4, (await BodiesAsync(c, "off.test", 8)).Count(b => b == "bad")); // (2)
+        Assert.Equal(4, (await BodiesAsync(c, "off.test", 8)).Count(b => b == "bad"));
         await BodiesAsync(c, "on.test", 4);
         Assert.DoesNotContain("bad", await BodiesAsync(c, "on.test", 6)); // (1)
 
@@ -469,6 +519,122 @@ public sealed class UpstreamOptionsE2ETests
         Assert.Equal(before, (await SendAsync(c, "idle.test")).Body);
         await Task.Delay(1800);
         Assert.NotEqual(before, (await SendAsync(c, "idle.test")).Body);
+    }
+
+    /// <summary>
+    /// (1) connections kept for all upstreams together are not limited; (2) CONTROL: without the option both stay open.
+    /// </summary>
+    [CaddyFact]
+    public async Task Idle_connections_in_total()
+    {
+        await using var a = await Backend.StartAsync(ctx => ctx.Response.WriteAsync(ctx.Connection.Id));
+        await using var b = await Backend.StartAsync(ctx => ctx.Response.WriteAsync(ctx.Connection.Id));
+        SiteHost Make(string name, Action<UpstreamOptions>? set, params int[] ports) { var h = Host(name, ports); if (set is not null) h.UpstreamOptions = Opt(set); return h; }
+        using var c = await RunAsync([Make("one.test", o => o.MaxIdleConns = 1, a.Port, b.Port), Make("off.test", null, a.Port, b.Port)]);
+        Assert.Equal(6, (await BodiesAsync(c, "one.test", 6)).Distinct().Count()); // the other upstream's connection pushes each one out
+        Assert.Equal(2, (await BodiesAsync(c, "off.test", 6)).Distinct().Count());
+
+    }
+
+    /// <summary>TCP probes cannot be turned off, or are off although an interval is set.</summary>
+    [LinuxCaddyFact("The keep-alive timer of a connection is only visible on Linux (/proc/net/tcp).")]
+    public async Task Tcp_probes_can_be_turned_off()
+    {
+        SiteHost Probe(string name, int seconds, int port) { var h = Host(name, port); h.UpstreamOptions = Opt(o => o.KeepAliveProbeSeconds = seconds); return h; }
+        await using var p = await Backend.StartAsync();
+        await using var q = await Backend.StartAsync();
+        using var d = await RunAsync([Probe("none.test", -1, p.Port), Probe("probes.test", 7, q.Port)]);
+        await SendAsync(d, "none.test");
+        await SendAsync(d, "probes.test");
+        // Caddy's side of the connection: remote port = the backend; field 5 is "timer:when", timer 02 = keep-alive.
+        static string Timer(int port) => File.ReadLines("/proc/net/tcp").Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Single(f => f[2].EndsWith($":{port:X4}", StringComparison.Ordinal) && f[3] == "01")[5].Split(':')[0];
+        Assert.Equal("00", Timer(p.Port));
+        Assert.Equal("02", Timer(q.Port));
+    }
+
+    /// <summary>
+    /// (1) the body follows "Expect: 100-continue" at once although Caddy should wait; (2) CONTROL: it does without the option;
+    /// (3) the body never comes when the upstream does not answer the expectation.
+    /// </summary>
+    [CaddyFact]
+    public async Task Expect_continue_is_waited_for()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        async Task<double> BodyDelay(LiveCaddy c, string host)
+        {
+            var send = Task.Run(async () =>
+            {
+                using var tcp = new TcpClient();
+                await tcp.ConnectAsync(IPAddress.Loopback, c.HttpPort);
+                await tcp.GetStream().WriteAsync(Encoding.ASCII.GetBytes($"POST / HTTP/1.1\r\nHost: {host}\r\nExpect: 100-continue\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbody"));
+                return await new StreamReader(tcp.GetStream()).ReadToEndAsync();
+            });
+            using var up = await listener.AcceptTcpClientAsync();
+            var text = "";
+            var buf = new byte[4096];
+            while (!text.Contains("\r\n\r\n")) text += Encoding.ASCII.GetString(buf, 0, await up.GetStream().ReadAsync(buf));
+            var sw = Stopwatch.StartNew();
+            while (!text.EndsWith("body")) text += Encoding.ASCII.GetString(buf, 0, await up.GetStream().ReadAsync(buf));
+            var ms = sw.Elapsed.TotalMilliseconds;
+            await up.GetStream().WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
+            Assert.Contains("200 OK", await send);
+            return ms;
+        }
+        var on = Host("on.test", port);
+        on.UpstreamOptions = Opt(o => o.ExpectContinueTimeoutSeconds = 1);
+        using var caddy = await RunAsync([on, Host("off.test", port)]);
+        Assert.InRange(await BodyDelay(caddy, "on.test"), 800, 5000); // (1)(3)
+        Assert.True(await BodyDelay(caddy, "off.test") < 500);
+    }
+
+    /// <summary>
+    /// The name has an IPv6 address that never answers and a working IPv4 address. (1) with -1, IPv4 is tried only after IPv6
+    /// gave up; (2) CONTROL: by default it is tried after 300 ms.
+    /// </summary>
+    [LinuxCaddyFact("Needs a listener that ignores connections; Windows refuses them instead.")]
+    public async Task Address_families_are_tried_one_after_the_other()
+    {
+        await using var v4 = await Backend.StartAsync();
+        using var v6 = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+        v6.Bind(new IPEndPoint(IPAddress.IPv6Loopback, v4.Port));
+        v6.Listen(0);
+        using var fill1 = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+        await fill1.ConnectAsync(IPAddress.IPv6Loopback, v4.Port); // the queue is full now
+        using var dns = new MiniDns();
+        dns.A["dual.svc.test."] = IPAddress.Loopback;
+        dns.Aaaa["dual.svc.test."] = IPAddress.IPv6Loopback;
+        SiteHost Make(string name, int? delay)
+        {
+            var h = Host(name);
+            h.Upstreams = [new Upstream { Host = "dual.svc.test", Port = v4.Port }];
+            h.UpstreamOptions = Opt(o => (o.DialFallbackDelayMs, o.DialTimeoutSeconds, o.Resolvers) = (delay, 6, [$"127.0.0.1:{dns.Port}"]));
+            return h;
+        }
+        using var c = await RunAsync([Make("serial.test", -1), Make("default.test", null)]);
+        async Task<double> Time(string host) { var sw = Stopwatch.StartNew(); Assert.Equal(200, (await SendAsync(c, host)).Status); return sw.Elapsed.TotalMilliseconds; }
+        Assert.InRange(await Time("default.test"), 250, 1500);
+        Assert.InRange(await Time("serial.test"), 2500, 6000);
+    }
+
+    /// <summary>(1) the additional Debug entries are missing; (2) CONTROL: they are there without the option; (3) they appear at the usual log level.</summary>
+    [CaddyFact]
+    public async Task Verbose_proxy_log()
+    {
+        await using var up = await Backend.StartAsync();
+        SiteHost Make(string name, bool on) { var h = Host(name, up.Port); h.UpstreamOptions = Opt(o => (o.VerboseLogs, o.DialTimeoutSeconds) = (on, 2)); return h; }
+        using var c = await RunAsync([Make("on.test", true), Make("off.test", false)], s => s.LogLevel = "debug");
+        await SendAsync(c, "off.test");
+        await Task.Delay(300);
+        Assert.DoesNotContain("wrote header", c.ProcessLog());
+        await SendAsync(c, "on.test");
+        await Wait.Until(() => Task.FromResult(c.ProcessLog().Contains("wrote header") && c.ProcessLog().Contains("read from upstream")), TimeSpan.FromSeconds(5), () => "no entries");
+        using var info = await RunAsync([Make("on.test", true)]);
+        await SendAsync(info, "on.test");
+        await Task.Delay(300);
+        Assert.DoesNotContain("wrote header", info.ProcessLog()); // (3)
     }
 
     /// <summary>(1) h2c is not used, or Caddy still speaks HTTP/1.1; (2) HTTP/2 is offered to https upstreams although only 1.1 is wanted; (3) controls.</summary>
@@ -631,6 +797,149 @@ public sealed class UpstreamOptionsE2ETests
     }
 
     /// <summary>
+    /// (1) ports without TLS are contacted with TLS, or all of them without; (2) CONTROL; (3) their health checks use TLS;
+    /// (4) the offered groups are not the chosen ones.
+    /// </summary>
+    [CaddyFact]
+    public async Task Ports_without_tls_and_key_exchange_groups()
+    {
+        await using var plain = await Backend.StartAsync(ctx => ctx.Response.WriteAsync(ctx.Request.Scheme));
+        using var cert = Pfx("backend.lan");
+        await using var tls = await Backend.StartAsync(ctx => ctx.Response.WriteAsync(ctx.Request.Scheme), o => o.UseHttps(cert));
+        SiteHost Make(string name, Action<UpstreamOptions> set, params int[] ports)
+        {
+            var h = Host(name, ports);
+            foreach (var u in h.Upstreams) u.Scheme = UpstreamScheme.Https;
+            h.UpstreamTlsInsecure = true;
+            h.UpstreamOptions = Opt(set);
+            return h;
+        }
+        var mixed = Make("mixed.test", o => o.PlainHttpPorts = [plain.Port], plain.Port, tls.Port);
+        mixed.HealthCheck = new HealthCheck { Enabled = true, IntervalSeconds = 1 };
+        using var hello = new TcpListener(IPAddress.Loopback, 0);
+        hello.Start();
+        var port = ((IPEndPoint)hello.LocalEndpoint).Port;
+        using var c = await RunAsync([mixed, Make("all.test", o => o.DialTimeoutSeconds = 2, plain.Port),
+            Make("p384.test", o => o.TlsCurves = ["secp384r1"], port), Make("default.test", o => o.DialTimeoutSeconds = 2, port)]);
+        await Task.Delay(1500);
+        Assert.Equal(["http", "https"], (await BodiesAsync(c, "mixed.test", 4)).Distinct().Order()); // (1)(3)
+        Assert.Equal(502, (await SendAsync(c, "all.test")).Status);
+
+        async Task<List<int>> Groups(string host)
+        {
+            var send = SendAsync(c, host);
+            using var tcp = await hello.AcceptTcpClientAsync();
+            var head = new byte[5];
+            await tcp.GetStream().ReadExactlyAsync(head);
+            var record = new byte[BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(3))];
+            await tcp.GetStream().ReadExactlyAsync(record);
+            tcp.Close();
+            await send;
+            // ClientHello: type+length (4), version (2), random (32), session id, cipher suites, compression, extensions.
+            var pos = 38;
+            pos += 1 + record[pos];
+            pos += 2 + BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(pos));
+            pos += 1 + record[pos] + 2;
+            while (BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(pos)) != 10) pos += 4 + BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(pos + 2));
+            var n = BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(pos + 4)) / 2;
+            return Enumerable.Range(0, n).Select(i => (int)BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(pos + 6 + 2 * i))).ToList();
+        }
+        Assert.Equal([24], await Groups("p384.test")); // 24 = secp384r1 (RFC 8446 §4.2.7)
+        Assert.True((await Groups("default.test")).Count > 1);
+    }
+
+    /// <summary>
+    /// A certificate Caddy obtains for a name and presents to the upstream. (1) none is presented; (2) it does not come from the
+    /// internal CA although no public CA certifies the name; (3) the CA's root is installed into the trust store; (4) a name that
+    /// is already listed or served gets a second policy, so Caddy rejects the configuration; (5) the name of a host with its own
+    /// or an on-demand certificate is requested from Caddy's default CA; (6) the name of an ACME host is not usable.
+    /// </summary>
+    [CaddyFact]
+    public async Task Client_certificate_obtained_by_caddy()
+    {
+        using var server = Pfx("backend.lan");
+        await using var up = await Backend.StartAsync(async ctx => await ctx.Response.WriteAsync((await ctx.Connection.GetClientCertificateAsync())?.Issuer ?? "none"),
+            o => o.UseHttps(new HttpsConnectionAdapterOptions { ServerCertificate = server, ClientCertificateMode = ClientCertificateMode.AllowCertificate, ClientCertificateValidation = (_, _, _) => true }));
+        SiteHost Make(string name, string? client)
+        {
+            var h = Host(name, up.Port);
+            h.Upstreams[0].Scheme = UpstreamScheme.Https;
+            h.UpstreamTlsInsecure = true;
+            h.UpstreamOptions = Opt(o => o.ClientCertificateName = client);
+            return h;
+        }
+        var site = Make("site.local", "site.local");
+        (site.Tls, site.ForceHttps) = (TlsMode.Internal, false);
+        using var c = await RunAsync([Make("on.test", "proxy.internal"), Make("off.test", null), site], s => s.CertificateNames = ["proxy.internal"]);
+        Assert.True(await Wait.For(async () => (await SendAsync(c, "on.test")).Body.Contains("Caddy Local Authority"), TimeSpan.FromSeconds(20)), (await SendAsync(c, "on.test")).Body);
+        Assert.Equal("none", (await SendAsync(c, "off.test")).Body);
+        Assert.True(await Wait.For(async () => (await SendAsync(c, "site.local")).Body.Contains("Caddy Local Authority"), TimeSpan.FromSeconds(20))); // (4)(6)
+        c.UpdateSettings(s => s.CertificateNames = []);
+        await c.ApplyAsync();
+        var running = (await c.RunningConfigAsync()).ToJsonString();
+        Assert.Contains("\"proxy.internal\"", running);
+        Assert.False(JsonNode.Parse(running)!["apps"]!["pki"]!["certificate_authorities"]!["local"]!["install_trust"]!.GetValue<bool>()); // (3)
+
+        var own = Host("own.example.com", 1);
+        (own.Tls, own.CertificateId) = (TlsMode.Custom, "c1");
+        var demand = Host("demand.example.com", 1);
+        (demand.Tls, demand.TlsOptions) = (TlsMode.Acme, new HostTlsOptions { OnDemand = true });
+        var gen = CaddyConfigGenerator.Generate(Build.Input(c.S.Paths, new CaddySettings { Tls = new() { OnDemandPermissionUrl = "http://127.0.0.1:9/ask" } },
+            [own, demand, Make("a.test", "own.example.com"), Make("b.test", "demand.example.com"), Make("c.test", "mail.example.com")],
+            certs: [new Certificate { Id = "c1", Name = "own", CertPath = "/c.pem", KeyPath = "/k.pem" }]));
+        Assert.Equal(["mail.example.com"], JsonWalk.Descendants(gen.Config).OfType<JsonObject>().Select(o => o["client_certificate_automate"]?.GetValue<string>()).OfType<string>()); // (5)
+        Assert.Equal(2, gen.Warnings.Count(w => w.Contains("no client certificate is obtained")));
+    }
+
+    /// <summary>
+    /// A host with TLS options for visitors and options for its upstream. Ways it could fail: (1) one side's TLS versions or
+    /// groups end up on the other; (2) the certificate for the upstream is obtained on demand, or the visitor gets it;
+    /// (3) the on-demand permission is asked for it; (4) an exact host under the wildcard inherits either side.
+    /// </summary>
+    [CaddyFact]
+    public async Task Host_tls_options_and_upstream_options_together()
+    {
+        using var server = Pfx("backend.lan");
+        await using var up = await Backend.StartAsync(async ctx => await ctx.Response.WriteAsync(
+                $"{ctx.Features.Get<Microsoft.AspNetCore.Connections.Features.ITlsHandshakeFeature>()!.Protocol} {(await ctx.Connection.GetClientCertificateAsync())?.Issuer ?? "none"}"),
+            o => o.UseHttps(new HttpsConnectionAdapterOptions
+            {
+                ServerCertificate = server, SslProtocols = SslProtocols.Tls13, ClientCertificateMode = ClientCertificateMode.AllowCertificate, ClientCertificateValidation = (_, _, _) => true,
+            }));
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        await using var app = await Backend.StartAsync(ctx => { asked.Enqueue(ctx.Request.Query["domain"].ToString()); return Task.CompletedTask; });
+        SiteHost Make(string name, HostTlsOptions? tls, UpstreamOptions? options)
+        {
+            var h = Host(name, up.Port);
+            (h.Tls, h.TlsOptions, h.UpstreamOptions, h.UpstreamTlsInsecure) = (TlsMode.Internal, tls, options, true);
+            h.Upstreams[0].Scheme = UpstreamScheme.Https;
+            return h;
+        }
+        using var c = await RunAsync([
+            Make("*.both.local", new HostTlsOptions { MaxVersion = "tls1.2", Curves = ["secp256r1"], OnDemand = true }, Opt(o => (o.ClientCertificateName, o.TlsCurves) = ("proxy.internal", ["secp384r1"]))),
+            Make("exact.both.local", null, null)], s => s.Tls.OnDemandPermissionUrl = $"http://127.0.0.1:{app.Port}/ask");
+        var both = await c.HttpsUntilAsync("a.both.local", r => r.Body.Contains("Caddy Local Authority"), TimeSpan.FromSeconds(20));
+        Assert.StartsWith("Tls13 ", both.Body); // (1)
+        Assert.Contains("Caddy Local Authority", both.Body);
+        Assert.Equal(["a.both.local"], both.DnsNames); // (2)
+        Assert.Equal("Tls13 none", (await c.HttpsUntilAsync("exact.both.local", r => r.Status == 200, TimeSpan.FromSeconds(20))).Body); // (4)
+        Assert.All(asked, n => Assert.Equal("a.both.local", n)); // (3)
+        Assert.NotEmpty(asked);
+
+        async Task<SslProtocols?> Offer(string name, SslProtocols only)
+        {
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, c.HttpsPort);
+            await using var ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
+            try { await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = name, EnabledSslProtocols = only }); return ssl.SslProtocol; }
+            catch (Exception e) when (e is AuthenticationException or IOException) { return null; }
+        }
+        Assert.Null(await Offer("a.both.local", SslProtocols.Tls13)); // (1)
+        Assert.Equal(SslProtocols.Tls12, await Offer("a.both.local", SslProtocols.Tls12));
+        Assert.Equal(SslProtocols.Tls13, await Offer("exact.both.local", SslProtocols.Tls13)); // (4)
+    }
+
+    /// <summary>
     /// (1) the client certificate is not presented; (2) CONTROL: the backend accepts without it; (3) a certificate whose files
     /// are gone makes Caddy reject the whole configuration; (4) TLS 1.2 renegotiation (IIS) is not answered.
     /// </summary>
@@ -754,11 +1063,59 @@ public sealed class UpstreamOptionsE2ETests
         Assert.True(await Wait.For(async () => (await SendAsync(c, "srv.test")).Body == $"{b.Port}", TimeSpan.FromSeconds(6))); // (5)
     }
 
+    /// <summary>
+    /// Several DNS names. (1) only the first is used; (2) one failing lookup stops the others; (3) CONTROL: with one name its
+    /// upstream gets everything; (4) Caddy does fall back to the listed upstreams, so refusing them is wrong; (5) the guard and
+    /// the role check only see the first name; (6) https without a common name.
+    /// </summary>
+    [CaddyFact]
+    public async Task Upstreams_from_several_dns_names()
+    {
+        await using var a = await Backend.StartAsync();
+        await using var b = await Backend.StartAsync();
+        using var dns = new MiniDns();
+        dns.A["one.svc.test."] = dns.A["node.svc.test."] = IPAddress.Loopback;
+        dns.Srv["_http._tcp.two.svc.test."] = ("node.svc.test.", b.Port);
+        SiteHost Make(string name, params DynamicUpstreams[] sources)
+        {
+            var h = Host(name);
+            h.LoadBalancing = LoadBalancingPolicy.RoundRobin;
+            h.UpstreamOptions = Opt(o => (o.Dynamic, o.AdditionalDynamic, o.Resolvers) = (sources[0], [.. sources.Skip(1)], [$"127.0.0.1:{dns.Port}"]));
+            return h;
+        }
+        DynamicUpstreams A(string name, int port) => new() { Name = name, Port = port };
+        DynamicUpstreams Srv(string name) => new() { Kind = DynamicUpstreamKind.Srv, Name = name };
+        var listed = Make("listed.test", A("gone.svc.test", 1), A("gone2.svc.test", 1));
+        listed.Upstreams = [new Upstream { Host = "127.0.0.1", Port = a.Port }];
+        using var c = await RunAsync([Make("two.test", A("one.svc.test", a.Port), Srv("_http._tcp.two.svc.test")), Make("broken.test", A("gone.svc.test", 1), Srv("_http._tcp.two.svc.test")),
+            Make("one.test", A("one.svc.test", a.Port)), listed]);
+        Assert.Equal(new[] { $"{a.Port}", $"{b.Port}" }.Order(), (await BodiesAsync(c, "two.test", 12)).Distinct().Order());
+        Assert.Equal([$"{b.Port}"], (await BodiesAsync(c, "broken.test", 3)).Distinct());
+        Assert.Equal([$"{a.Port}"], (await BodiesAsync(c, "one.test", 3)).Distinct());
+        Assert.Equal(503, (await SendAsync(c, "listed.test")).Status); // (4)
+
+        await using var api = ApiHost.Start(installBinary: true);
+        LocalEndpointGuard.TryParseListenPort(api.Store.GetSettings<CaddySettings>().AdminListen, out var admin);
+        async Task<string> Post(SiteHost h, HttpStatusCode status, string role = "admin")
+        {
+            var r = await api.SendAsync(HttpMethod.Post, "/api/hosts/", h, role);
+            Assert.Equal(status, r.StatusCode);
+            return await r.Content.ReadAsStringAsync();
+        }
+        Assert.Contains("upstreamOptions.additionalDynamic[0].name", await Post(Make("g.test", A("x.lan", 80), A("localhost", admin)), HttpStatusCode.BadRequest));
+        await Post(Make("r.test", A("x.lan", 80), Srv("_http._tcp.y.lan")), HttpStatusCode.Forbidden, "operator"); // (5)
+        Assert.Contains("upstreamOptions.additionalDynamic", await Post(listed, HttpStatusCode.BadRequest));
+        var https = Make("h.test", A("x.lan", 443), A("y.lan", 443));
+        https.UpstreamOptions!.Dynamic!.Scheme = UpstreamScheme.Https;
+        Assert.Contains("upstreamOptions.serverName", await Post(https, HttpStatusCode.BadRequest)); // (6)
+    }
+
     /// <summary>UDP DNS server for A and SRV records; everything else is NXDOMAIN.</summary>
     private sealed class MiniDns : IDisposable
     {
         private readonly UdpClient _udp = new(new IPEndPoint(IPAddress.Loopback, 0));
         public ConcurrentDictionary<string, IPAddress> A { get; } = new();
+        public ConcurrentDictionary<string, IPAddress> Aaaa { get; } = new();
         public ConcurrentDictionary<string, (string Target, int Port)> Srv { get; } = new();
         public int Port => ((IPEndPoint)_udp.Client.LocalEndPoint!).Port;
 
@@ -785,6 +1142,7 @@ public sealed class UpstreamOptionsE2ETests
             var question = q[12..(pos + 5)];
             var n = name.ToString().ToLowerInvariant();
             byte[]? data = type == 1 && A.TryGetValue(n, out var ip) ? ip.GetAddressBytes()
+                : type == 28 && Aaaa.TryGetValue(n, out var ip6) ? ip6.GetAddressBytes()
                 : type == 33 && Srv.TryGetValue(n, out var s) ? [0, 0, 0, 0, (byte)(s.Port >> 8), (byte)s.Port, .. Name(s.Target)] : null;
             var known = A.ContainsKey(n) || Srv.ContainsKey(n);
             byte[] head = [q[0], q[1], 0x85, (byte)(known ? 0x80 : 0x83), 0, 1, 0, (byte)(data is null ? 0 : 1), 0, 0, 0, 0, .. question];
@@ -837,7 +1195,7 @@ public sealed class UpstreamOptionsE2ETests
             return ms;
         }
         Assert.True(await FirstByte("flush.test", "/known") < 1000); // (1)
-        Assert.True(await FirstByte("off.test", "/known") > 1200); // (2)
+        Assert.True(await FirstByte("off.test", "/known") > 1200);
         Assert.True(await FirstByte("buffer.test", "/stream") > 1200); // (4)
         Assert.True(await FirstByte("off.test", "/stream") < 1000);
         // Half an upload, a pause, the other half: does the backend get the request before it is complete?
@@ -909,7 +1267,7 @@ public sealed class UpstreamOptionsE2ETests
         c.Add(Host("new.test", up.Port));
         await c.ApplyAsync();
         await Task.Delay(500);
-        Assert.True(await Alive(d)); // (2)
+        Assert.True(await Alive(d));
         Assert.False(await Alive(o1)); // (3)
     }
 
@@ -966,6 +1324,8 @@ public sealed class UpstreamOptionsE2ETests
                 (o.ForwardProxy, o.ForwardProxyUrl) = (ForwardProxyMode.Url, "socks5://u@proxy.lan:1080");
                 (o.FlushIntervalMs, o.RequestBuffersKb, o.ResponseBuffersKb, o.StreamTimeoutSeconds, o.StreamCloseDelaySeconds, o.StreamBufferKb) = (10, 1, 2, 3, 4, 5);
                 (o.RewriteMethod, o.RewriteUri) = ("GET", "/x");
+                (o.ExpectContinueTimeoutSeconds, o.DialFallbackDelayMs, o.KeepAliveProbeSeconds, o.MaxIdleConns) = (1, 50, 20, 100);
+                (o.ReadBufferKb, o.WriteBufferKb, o.VerboseLogs, o.PlainHttpPorts, o.TlsCurves) = (16, 32, true, [9002], ["x25519", "secp256r1"]);
             });
             return h;
         }
@@ -1028,7 +1388,7 @@ public sealed class UpstreamOptionsE2ETests
 
         var srv = Host("srv.test");
         srv.UpstreamOptions = Opt(o => o.Dynamic = new DynamicUpstreams { Kind = DynamicUpstreamKind.Srv, Name = "_http._tcp.app.lan" });
-        await Refused(srv, "operator", HttpStatusCode.Forbidden); // (2)
+        await Refused(srv, "operator", HttpStatusCode.Forbidden);
         var created = await api.SendAsync(HttpMethod.Post, "/api/hosts/", srv);
         Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
         var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["item"]!["id"]!.GetValue<string>();
@@ -1069,7 +1429,7 @@ public sealed class UpstreamOptionsE2ETests
         var first = Stored();
         Assert.NotNull(first);
         await Put(_ => { });
-        Assert.Equal(first, Stored()); // (2)
+        Assert.Equal(first, Stored());
         await Put(o => o["forwardProxyUrl"] = "http://svc@evil.lan:8080");
         Assert.Null(Stored()); // (3)
         await Put(o => o["forwardProxyPassword"] = "again-456");
@@ -1161,6 +1521,12 @@ public sealed class UpstreamOptionsE2ETests
             			read_timeout 60s
             			max_conns_per_host 20
             			keepalive 30s
+            			keepalive_interval 20s
+            			keepalive_idle_conns 50
+            			dial_fallback_delay -1s
+            			expect_continue_timeout 2s
+            			read_buffer 8KiB
+            			write_buffer 16KiB
             			compression off
             			proxy_protocol v2
             			resolvers 10.0.0.53
@@ -1186,7 +1552,20 @@ public sealed class UpstreamOptionsE2ETests
             			tls_server_name app.lan
             			tls_timeout 4s
             			tls_renegotiation once
+            			tls_client_auth proxy.internal
+            			tls_curves x25519 secp256r1
+            			tls_except_ports 8080
             		}
+            	}
+            }
+            http://d.test {
+            	reverse_proxy {
+            		dynamic multi {
+            			a app.lan 8080
+            			srv _http._tcp.api.lan
+            		}
+            		lb_policy cookie node geheimnis
+            		verbose_logs
             	}
             }
             http://c.test {
@@ -1218,6 +1597,11 @@ public sealed class UpstreamOptionsE2ETests
         Assert.Equal((DynamicUpstreamKind.Srv, "_http._tcp.api.lan", 30, 60, 50), (api.UpstreamOptions!.Dynamic!.Kind, api.UpstreamOptions.Dynamic.Name, api.UpstreamOptions.Dynamic.RefreshSeconds, api.UpstreamOptions.Dynamic.GracePeriodSeconds, api.UpstreamOptions.FlushIntervalMs));
         var b = Draft("b.test");
         Assert.Equal((5, "app.lan", 4, UpstreamRenegotiation.Once), (b.Upstreams.Single().Weight, b.UpstreamOptions!.ServerName, b.UpstreamOptions.TlsHandshakeTimeoutSeconds, b.UpstreamOptions.Renegotiation));
+        Assert.Equal((20, 50, -1, 2, 8, 16), (o.KeepAliveProbeSeconds, o.MaxIdleConns, o.DialFallbackDelayMs, o.ExpectContinueTimeoutSeconds, o.ReadBufferKb, o.WriteBufferKb));
+        Assert.Equal(("proxy.internal", "x25519,secp256r1", 8080), (b.UpstreamOptions.ClientCertificateName, string.Join(',', b.UpstreamOptions.TlsCurves), b.UpstreamOptions.PlainHttpPorts.Single()));
+        var multi = Draft("d.test");
+        Assert.Equal(("node", "geheimnis", true), (multi.Balancing!.CookieName, multi.Balancing.CookieSecret, multi.UpstreamOptions!.VerboseLogs));
+        Assert.Equal(["app.lan", "_http._tcp.api.lan"], multi.UpstreamOptions.DnsSources().Select(d => d.Name));
         var dyn = Draft("c.test").UpstreamOptions!.Dynamic!;
         Assert.Equal((DynamicUpstreamKind.A, "app.lan", 8080, DynamicUpstreamIpVersion.V4), (dyn.Kind, dyn.Name, dyn.Port, dyn.IpVersion));
     }

@@ -333,21 +333,22 @@ public sealed class TlsOptionsE2ETests
     {
         using var c = new LiveCaddy(s => s.InternalCa = new InternalCaOptions
         {
-            AcmeServerHost = "acme.localhost", AcmeServerAllow = ["*.corp.localhost"], AcmeServerDeny = ["secret.corp.localhost"], AcmeServerLifetimeHours = 24, AcmeServerChallenges = ["http-01", "tls-alpn-01"],
+            AcmeServerHost = "localhost", // Windows only resolves this name, not *.localhost, and the client looks it up
+            AcmeServerAllow = ["*.corp.localhost"], AcmeServerDeny = ["secret.corp.localhost"], AcmeServerLifetimeHours = 24, AcmeServerChallenges = ["http-01", "tls-alpn-01"],
         });
         await c.StartAsync();
         await c.ApplyAsync();
-        await ReadyAsync(c, "acme.localhost");
-        var directory = await c.HttpsAsync("acme.localhost", "/acme/local/directory"); // (1)
+        await ReadyAsync(c, "localhost");
+        var directory = await c.HttpsAsync("localhost", "/acme/local/directory"); // (1)
         Assert.Contains("newOrder", directory.Body);
         Assert.Contains("Caddy Local Authority", directory.Issuer);
-        Assert.Equal(404, (await c.HttpsAsync("acme.localhost", "/")).Status); // (5)
+        Assert.Equal(404, (await c.HttpsAsync("localhost", "/")).Status); // (5)
 
         // A client manager whose custom CA is this server.
         using var client = new LiveCaddy(s =>
         {
             s.AcmeCa = AcmeCa.Custom;
-            s.CustomAcmeDirectory = $"https://acme.localhost:{c.HttpsPort}/acme/local/directory";
+            s.CustomAcmeDirectory = $"https://localhost:{c.HttpsPort}/acme/local/directory";
             s.CustomAcmeRootPath = Path.Combine(c.S.Paths.CaddyStorageDir, "pki", "authorities", "local", "root.crt");
         });
         client.Add(Reply("app.corp.localhost", TlsMode.Acme));
@@ -362,11 +363,11 @@ public sealed class TlsOptionsE2ETests
 
         c.UpdateSettings(s => s.InternalCa.AcmeServerClients = ["192.0.2.0/24"]);
         await c.ApplyAsync();
-        Assert.Equal(403, (await c.HttpsAsync("acme.localhost", "/acme/local/directory")).Status); // (2)
+        Assert.Equal(403, (await c.HttpsAsync("localhost", "/acme/local/directory")).Status); // (2)
 
-        c.Add(Reply("acme.localhost"));
+        c.Add(Reply("localhost"));
         var r = await c.ApplyAsync();
-        Assert.Contains(r.Warnings, w => w.Contains("ACME server") && w.Contains("acme.localhost")); // (4)
-        Assert.Equal("acme.localhost", (await c.HttpsAsync("acme.localhost", "/acme/local/directory")).Body);
+        Assert.Contains(r.Warnings, w => w.Contains("ACME server") && w.Contains("localhost")); // (4)
+        Assert.Equal("localhost", (await c.HttpsAsync("localhost", "/acme/local/directory")).Body);
     }
 }

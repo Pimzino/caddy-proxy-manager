@@ -59,6 +59,11 @@ public static partial class CaddyConfigGenerator
             case LoadBalancingPolicy.Cookie:
                 if (!string.IsNullOrWhiteSpace(b?.CookieName)) policy["name"] = b.CookieName;
                 if (b?.CookieMaxAgeSeconds is int age) policy["max_age"] = Secs(age);
+                if (b?.CookieSecretProtected is { Length: > 0 } secret)
+                {
+                    if (ctx.Input.HostSecrets.TryGetValue(secret, out var key)) policy["secret"] = key;
+                    else ctx.Warn($"Host '{label}': the secret of the sticky cookie could not be decrypted (database restored from another server?). Enter it again; until then the cookie is not protected.");
+                }
                 break;
         }
         if (policy["policy"]!.GetValue<string>() is "header" or "query" or "cookie" && b?.Fallback is { } fallback)
@@ -135,7 +140,8 @@ public static partial class CaddyConfigGenerator
     /// </summary>
     private static UpstreamOptions? UsableOptions(UpstreamOptions? o, string label, Ctx ctx)
     {
-        if (o?.Dynamic is { } d && (DynamicNameError(d) ?? (d.Kind == DynamicUpstreamKind.A ? ctx.Input.EndpointGuard?.Check(d.Name, d.Port) : null)) is { } problem)
+        if (o?.DnsSources().Select(d => DynamicNameError(d) ?? (d.Kind == DynamicUpstreamKind.A ? ctx.Input.EndpointGuard?.Check(d.Name, d.Port) : null))
+                .FirstOrDefault(p => p is not null) is { } problem)
         {
             ctx.Warn($"{label}: the upstreams from DNS were ignored: {problem}");
             o = Copy(o);
@@ -174,7 +180,13 @@ public static partial class CaddyConfigGenerator
         if (o.ResponseHeaderTimeoutSeconds is int response) t["response_header_timeout"] = Secs(response);
         if (o.ReadTimeoutSeconds is int read) t["read_timeout"] = Secs(read);
         if (o.WriteTimeoutSeconds is int write) t["write_timeout"] = Secs(write);
+        if (o.ExpectContinueTimeoutSeconds is int expect) t["expect_continue_timeout"] = Secs(expect);
+        if (o.DialFallbackDelayMs is int fallbackDelay) t["dial_fallback_delay"] = fallbackDelay < 0 ? -1 : Millis(fallbackDelay);
+        if (o.ReadBufferKb is int readBuffer) t["read_buffer_size"] = readBuffer * 1024;
+        if (o.WriteBufferKb is int writeBuffer) t["write_buffer_size"] = writeBuffer * 1024;
         var keepAlive = new JsonObject();
+        if (o.KeepAliveProbeSeconds is int probe) keepAlive["probe_interval"] = probe < 0 ? -1 : Secs(probe);
+        if (o.MaxIdleConns is int maxIdleAll) keepAlive["max_idle_conns"] = maxIdleAll;
         if (o.DisableKeepAlive) keepAlive["enabled"] = false;
         if (o.KeepAliveIdleSeconds is int idle) keepAlive["idle_timeout"] = Secs(idle);
         if (o.MaxIdleConnsPerHost is int maxIdle) keepAlive["max_idle_conns_per_host"] = maxIdle;
@@ -201,9 +213,17 @@ public static partial class CaddyConfigGenerator
                 tls["ca"] = new JsonObject { ["provider"] = "inline", ["trusted_ca_certs"] = StringArray(roots) };
             if (!string.IsNullOrWhiteSpace(o.ServerName)) tls["server_name"] = o.ServerName;
             // Dialled by address: without a name the certificate would be checked against the IP address.
-            else if (!insecure && o.Dynamic is { Kind: DynamicUpstreamKind.A } a) tls["server_name"] = a.Name;
+            else if (!insecure && o.Dynamic is { Kind: DynamicUpstreamKind.A } a && o.DnsSources().All(d => d.Kind == a.Kind && d.Name == a.Name)) tls["server_name"] = a.Name;
+            if (o.PlainHttpPorts is { Count: > 0 } plain)
+                tls["except_ports"] = StringArray(plain.Distinct().Order().Select(p => p.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (o.TlsCurves is { Count: > 0 } curves) tls["curves"] = StringArray(curves);
             if (o.TlsHandshakeTimeoutSeconds is int handshake) tls["handshake_timeout"] = Secs(handshake);
             if (o.Renegotiation != UpstreamRenegotiation.Never) tls["renegotiation"] = o.Renegotiation == UpstreamRenegotiation.Once ? "once" : "freely";
+            if (NetUtil.NormalizeDomain(o.ClientCertificateName) is { } clientName && string.IsNullOrWhiteSpace(o.ClientCertificateId))
+            {
+                if (ctx.ManagedClientNames.Contains(clientName)) tls["client_certificate_automate"] = clientName;
+                else ctx.Warn($"Host '{label}': no client certificate is obtained for '{clientName}', because the host with this name has its own certificate or gets it on demand. Choose the certificate under Client certificate, or another name.");
+            }
             if (!string.IsNullOrWhiteSpace(o.ClientCertificateId))
             {
                 // A missing file would make Caddy reject the whole configuration; without the certificate the upstream refuses.
@@ -237,7 +257,12 @@ public static partial class CaddyConfigGenerator
         if (!string.IsNullOrWhiteSpace(o.RewriteMethod)) rewrite["method"] = o.RewriteMethod.Trim().ToUpperInvariant();
         if (!string.IsNullOrWhiteSpace(o.RewriteUri)) rewrite["uri"] = o.RewriteUri.Trim();
         if (rewrite.Count > 0) rp["rewrite"] = rewrite;
-        if (o.Dynamic is { } d)
+        if (o.VerboseLogs) rp["verbose_logs"] = true;
+        var sources = o.DnsSources().Select(Source).ToList();
+        if (sources.Count > 0)
+            rp["dynamic_upstreams"] = sources.Count == 1 ? sources[0] : new JsonObject { ["source"] = "multi", ["sources"] = new JsonArray(sources.ToArray<JsonNode?>()) };
+
+        JsonObject Source(DynamicUpstreams d)
         {
             var source = new JsonObject { ["source"] = d.Kind == DynamicUpstreamKind.A ? "a" : "srv", ["name"] = d.Name };
             if (d.Kind == DynamicUpstreamKind.A)
@@ -249,7 +274,7 @@ public static partial class CaddyConfigGenerator
             else if (d.GracePeriodSeconds is int grace) source["grace_period"] = Secs(grace);
             if (d.RefreshSeconds is int refresh) source["refresh"] = Secs(refresh);
             if (resolvers.Count > 0) source["resolver"] = new JsonObject { ["addresses"] = StringArray(resolvers) };
-            rp["dynamic_upstreams"] = source;
+            return source;
         }
     }
 
@@ -257,7 +282,7 @@ public static partial class CaddyConfigGenerator
     {
         var url = o.ForwardProxyUrl!.Trim();
         if (string.IsNullOrEmpty(o.ForwardProxyPasswordProtected)) return url;
-        if (!ctx.Input.ForwardProxyPasswords.TryGetValue(o.ForwardProxyPasswordProtected, out var password))
+        if (!ctx.Input.HostSecrets.TryGetValue(o.ForwardProxyPasswordProtected, out var password))
         {
             ctx.Warn($"Host '{label}': the password of the forward proxy could not be decrypted (database restored from another server?). Enter it again.");
             return url;

@@ -98,7 +98,7 @@ public sealed partial class CaddyConfigService(
             EndpointGuard = Validation.LocalEndpointGuard.Create(settings, store.GetSettings<UiSettings>(), includeUi: false),
             DnsProviderSecrets = plain.DnsProviderSecrets,
             StorageSecrets = plain.Storage,
-            ForwardProxyPasswords = SettingsSecrets.ForwardProxyPasswords(hosts, secrets),
+            HostSecrets = SettingsSecrets.HostSecrets(hosts, secrets),
         };
         var result = CaddyConfigGenerator.Generate(input);
         result.Warnings.InsertRange(0, extraWarnings);

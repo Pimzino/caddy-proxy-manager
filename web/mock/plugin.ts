@@ -157,6 +157,10 @@ function protectProxyPasswords(b: SiteHostFields, existing?: SiteHost) {
     o.hasForwardProxyPassword = o.forwardProxy === 'url' && (o.forwardProxyPassword == null ? kept : o.forwardProxyPassword !== '');
     delete o.forwardProxyPassword;
   }
+  if (b.balancing) {
+    b.balancing.hasCookieSecret = b.loadBalancing === 'cookie' && (b.balancing.cookieSecret == null ? !!existing?.balancing?.hasCookieSecret : b.balancing.cookieSecret !== '');
+    delete b.balancing.cookieSecret;
+  }
 }
 
 function buildConfig(s: MockState): string {

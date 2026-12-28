@@ -26,12 +26,13 @@ public static partial class ModelValidation
         {
             b.HashKey = h.LoadBalancing is LoadBalancingPolicy.Header or LoadBalancingPolicy.Query ? NullIfBlank(b.HashKey) : null;
             b.CookieName = h.LoadBalancing == LoadBalancingPolicy.Cookie ? NullIfBlank(b.CookieName) : null;
-            if (h.LoadBalancing != LoadBalancingPolicy.Cookie) b.CookieMaxAgeSeconds = null;
+            if (h.LoadBalancing != LoadBalancingPolicy.Cookie) (b.CookieMaxAgeSeconds, b.CookieSecret) = (null, null);
             if (h.LoadBalancing != LoadBalancingPolicy.RandomChoose) b.RandomChoose = null;
             if (h.LoadBalancing is not (LoadBalancingPolicy.Header or LoadBalancingPolicy.Query or LoadBalancingPolicy.Cookie)) b.Fallback = null;
             b.RetryMethods = (b.RetryMethods ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim().ToUpperInvariant()).Where(m => m != "GET").Distinct().ToList();
             b.RetryStatuses = (b.RetryStatuses ?? []).Distinct().Order().ToList();
-            if (IsDefault(b)) h.Balancing = null;
+            // With the cookie policy a stored secret may have to be kept: ProtectSecrets decides.
+            if (h.LoadBalancing != LoadBalancingPolicy.Cookie && IsDefault(b)) h.Balancing = null;
         }
         if (h.PassiveHealthCheck is { } p)
         {
@@ -54,9 +55,14 @@ public static partial class ModelValidation
         o.RewriteUri = NullIfBlank(o.RewriteUri);
         o.ForwardProxyUrl = o.ForwardProxy == ForwardProxyMode.Url ? NullIfBlank(o.ForwardProxyUrl) : null;
         if (o.ForwardProxy != ForwardProxyMode.Url) o.ForwardProxyPassword = null;
-        if (o.Dynamic is { } d)
+        o.ClientCertificateName = NetUtil.NormalizeDomain(o.ClientCertificateName) ?? NullIfBlank(o.ClientCertificateName);
+        o.PlainHttpPorts = (o.PlainHttpPorts ?? []).Distinct().Order().ToList();
+        o.TlsCurves = (o.TlsCurves ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim().ToLowerInvariant()).Distinct().ToList();
+        o.AdditionalDynamic = o.Dynamic is null ? [] : (o.AdditionalDynamic ?? []).Where(x => x is not null).ToList();
+        foreach (var d in o.DnsSources())
         {
             d.Name = (d.Name ?? "").Trim().TrimEnd('.');
+            d.Scheme = o.Dynamic!.Scheme;
             if (d.Kind == DynamicUpstreamKind.A) d.GracePeriodSeconds = null;
             else (d.Port, d.IpVersion) = (new DynamicUpstreams().Port, DynamicUpstreamIpVersion.Any);
         }
@@ -89,6 +95,7 @@ public static partial class ModelValidation
             if (b.HashKey?.Any(c => c is '{' or '}' || char.IsControl(c)) == true) v.Add("balancing.hashKey", "Placeholders and control characters are not allowed here.");
             if (b.CookieName is not null && !CaddyConfigGenerator.IsCookieName(b.CookieName)) v.Add("balancing.cookieName", $"'{b.CookieName}' is not a valid cookie name.");
             Range("balancing.cookieMaxAgeSeconds", b.CookieMaxAgeSeconds, 1, 31_536_000, " seconds");
+            if (b.CookieSecret?.Length > 1_000) v.Add("balancing.cookieSecret", "At most 1,000 characters.");
             Range("balancing.randomChoose", b.RandomChoose, 2, 100);
             if (b.Fallback is { } f && f is not (LoadBalancingPolicy.Random or LoadBalancingPolicy.RoundRobin or LoadBalancingPolicy.LeastConn or LoadBalancingPolicy.First or LoadBalancingPolicy.IpHash))
                 v.Add("balancing.fallback", "Choose Random, Round robin, Least connections, First available or Client IP hash.");
@@ -135,14 +142,21 @@ public static partial class ModelValidation
         {
             if (o is null) return;
             var https = o.Dynamic is { } dyn ? dyn.Scheme == UpstreamScheme.Https : upstreams.Any(u => u.Scheme == UpstreamScheme.Https);
-            if (o.Dynamic is { } d)
+            var sources = o.DnsSources().ToList();
+            for (var i = 0; i < sources.Count; i++)
             {
-                if (CaddyConfigGenerator.DynamicNameError(d) is { } nameError) v.Add(f + ".dynamic.name", nameError);
-                if (d.Kind == DynamicUpstreamKind.A && !NetUtil.IsValidPort(d.Port)) v.Add(f + ".dynamic.port", "Port must be 1-65535.");
-                Range(f + ".dynamic.refreshSeconds", d.RefreshSeconds, 1, 86_400, " seconds");
-                Range(f + ".dynamic.gracePeriodSeconds", d.GracePeriodSeconds, 1, 86_400, " seconds");
-                if (upstreams.Any(u => u.Scheme != d.Scheme)) v.Add(f + ".dynamic.scheme", "The listed upstreams are used while the lookup fails, so they need the same scheme.");
+                var (d, p) = (sources[i], f + (i == 0 ? ".dynamic" : $".additionalDynamic[{i - 1}]"));
+                if (CaddyConfigGenerator.DynamicNameError(d) is { } nameError) v.Add(p + ".name", nameError);
+                if (d.Kind == DynamicUpstreamKind.A && !NetUtil.IsValidPort(d.Port)) v.Add(p + ".port", "Port must be 1-65535.");
+                Range(p + ".refreshSeconds", d.RefreshSeconds, 1, 86_400, " seconds");
+                Range(p + ".gracePeriodSeconds", d.GracePeriodSeconds, 1, 86_400, " seconds");
             }
+            if (sources.Count == 1 && upstreams.Any(u => u.Scheme != sources[0].Scheme)) v.Add(f + ".dynamic.scheme", "The listed upstreams are used while the lookup fails, so they need the same scheme.");
+            if (sources.Count > 20) v.Add(f + ".additionalDynamic", "At most 20 DNS names.");
+            // upstreams.multi reports a failed lookup as "no upstreams", so Caddy has no reason to fall back (upstreams.go, v2.11.9).
+            if (sources.Count > 1 && upstreams.Count > 0) v.Add(f + ".additionalDynamic", "With several DNS names Caddy never uses the listed upstreams, not even while lookups fail. Remove them from the list.");
+            if (sources.Count > 1 && https && !insecure && o.ServerName is null && sources.Any(d => d.Kind == DynamicUpstreamKind.A) && sources.Select(d => (d.Kind, d.Name)).Distinct().Count() > 1)
+                v.Add(f + ".serverName", "Enter the name all of these upstreams have in their certificates: they are contacted by address, and Caddy checks one name for all.");
 
             Range(f + ".dialTimeoutSeconds", o.DialTimeoutSeconds, 1, 600, " seconds");
             Range(f + ".responseHeaderTimeoutSeconds", o.ResponseHeaderTimeoutSeconds, 1, 86_400, " seconds");
@@ -150,6 +164,12 @@ public static partial class ModelValidation
             Range(f + ".writeTimeoutSeconds", o.WriteTimeoutSeconds, 1, 86_400, " seconds");
             Range(f + ".tlsHandshakeTimeoutSeconds", o.TlsHandshakeTimeoutSeconds, 1, 600, " seconds");
             Range(f + ".keepAliveIdleSeconds", o.KeepAliveIdleSeconds, 1, 86_400, " seconds");
+            Range(f + ".expectContinueTimeoutSeconds", o.ExpectContinueTimeoutSeconds, 1, 600, " seconds");
+            if (o.DialFallbackDelayMs is not (null or -1 or >= 1 and <= 60_000)) v.Add(f + ".dialFallbackDelayMs", "Enter 1 to 60000 milliseconds, -1 to try one address after the other, or leave empty for the default.");
+            if (o.KeepAliveProbeSeconds is not (null or -1 or >= 1 and <= 86_400)) v.Add(f + ".keepAliveProbeSeconds", "Enter 1 to 86400 seconds, -1 for no probes, or leave empty for the default.");
+            Range(f + ".maxIdleConns", o.MaxIdleConns, 1, 100_000);
+            Range(f + ".readBufferKb", o.ReadBufferKb, 1, 16_384, " KiB");
+            Range(f + ".writeBufferKb", o.WriteBufferKb, 1, 16_384, " KiB");
             Range(f + ".maxIdleConnsPerHost", o.MaxIdleConnsPerHost, 1, 100_000);
             Range(f + ".maxConnsPerHost", o.MaxConnsPerHost, 1, 100_000);
             Range(f + ".maxResponseHeaderKb", o.MaxResponseHeaderKb, 1, 102_400, " KiB");
@@ -164,9 +184,11 @@ public static partial class ModelValidation
                 // http3.Transport has none of these (httptransport.go NewTransport, v2.11.9): Caddy would ignore them silently.
                 if (o.DialTimeoutSeconds is not null || o.ResponseHeaderTimeoutSeconds is not null || o.ReadTimeoutSeconds is not null || o.WriteTimeoutSeconds is not null
                     || o.TlsHandshakeTimeoutSeconds is not null || o.DisableKeepAlive || o.KeepAliveIdleSeconds is not null || o.MaxIdleConnsPerHost is not null
+                    || o.ExpectContinueTimeoutSeconds is not null || o.DialFallbackDelayMs is not null || o.KeepAliveProbeSeconds is not null || o.MaxIdleConns is not null
+                    || o.ReadBufferKb is not null || o.WriteBufferKb is not null || o.PlainHttpPorts.Count > 0
                     || o.MaxConnsPerHost is not null || o.MaxResponseHeaderKb is not null || o.LocalAddress is not null || o.Resolvers.Count > 0 && o.Dynamic is null
                     || o.ProxyProtocol != UpstreamProxyProtocol.None || o.ForwardProxy == ForwardProxyMode.Url)
-                    v.Add(f + ".httpVersion", "With HTTP/3, Caddy ignores the timeouts, connection limits, keep-alive, source address, DNS servers, PROXY protocol and forward proxy below. Remove them, or choose another version.");
+                    v.Add(f + ".httpVersion", "With HTTP/3, Caddy ignores the timeouts, connection limits, buffers, keep-alive, ports without TLS, source address, DNS servers, PROXY protocol and forward proxy below. Remove them, or choose another version.");
             }
             if (h.UpstreamNtlm && (o.HttpVersion is UpstreamHttpVersion.H2c or UpstreamHttpVersion.Http3 || o.DisableKeepAlive))
                 v.Add(f + ".httpVersion", "Windows authentication (NTLM) needs lasting HTTP/1.1 connections: choose Automatic or HTTP/1.1 and leave keep-alive on.");
@@ -180,6 +202,14 @@ public static partial class ModelValidation
                 else if (insecure) v.Add(f + ".trustedCaPem", "A trusted CA has no effect while the certificate check is skipped. Turn off 'Skip upstream certificate verification'.");
             }
             if (o.ClientCertificateId is not null && store.Col<Certificate>().FindById(o.ClientCertificateId) is null) v.Add(f + ".clientCertificateId", "The selected certificate does not exist.");
+            if (o.ClientCertificateName is not null)
+            {
+                if (!NetUtil.IsValidDomain(o.ClientCertificateName) || o.ClientCertificateName.StartsWith("*.", StringComparison.Ordinal)) v.Add(f + ".clientCertificateName", $"'{o.ClientCertificateName}' is not a valid name.");
+                else if (o.ClientCertificateId is not null) v.Add(f + ".clientCertificateName", "Choose a certificate or enter a name, not both.");
+            }
+            foreach (var p in o.PlainHttpPorts.Where(p => !NetUtil.IsValidPort(p))) v.Add(f + ".plainHttpPorts", $"{p} is not a port (1-65535).");
+            if (o.PlainHttpPorts.Count > 0 && !https) v.Add(f + ".plainHttpPorts", "Only for https upstreams: these are the exceptions among them.");
+            foreach (var curve in o.TlsCurves.Where(c => !CaddyConfigGenerator.CurveNames.Contains(c))) v.Add(f + ".tlsCurves", $"'{curve}' is not supported. Use {string.Join(", ", CaddyConfigGenerator.CurveNames)}.");
             if (o.ServerName is not null && !(NetUtil.IsValidHost(o.ServerName) || (o.ServerName.Contains('{') && !o.ServerName.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))))
                 v.Add(f + ".serverName", $"'{o.ServerName}' is not a valid host name.");
             if (o.ForwardProxy == ForwardProxyMode.Url && CaddyConfigGenerator.ForwardProxyUrlError(o.ForwardProxyUrl) is { } proxyError) v.Add(f + ".forwardProxyUrl", proxyError);
@@ -212,6 +242,14 @@ public static partial class ModelValidation
                 : o.ForwardProxyPassword is { } plain ? (protector ?? throw new InvalidOperationException("No secret protector is registered.")).Protect(plain)
                 : existing?.AllUpstreamOptions().FirstOrDefault(e => e.HasForwardProxyPassword && e.ForwardProxyUrl == o.ForwardProxyUrl)?.ForwardProxyPasswordProtected;
             o.ForwardProxyPassword = null;
+        }
+        if (h.Balancing is { } b)
+        {
+            b.CookieSecretProtected = h.LoadBalancing != LoadBalancingPolicy.Cookie || b.CookieSecret is "" ? null
+                : b.CookieSecret is { } secret ? (protector ?? throw new InvalidOperationException("No secret protector is registered.")).Protect(secret)
+                : existing?.Balancing?.CookieSecretProtected;
+            b.CookieSecret = null;
+            if (IsDefault(b)) h.Balancing = null;
         }
     }
 }

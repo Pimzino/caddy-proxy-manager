@@ -123,7 +123,9 @@ internal static class EndpointSecurity
                     if (guard.Check(u.Host, port) is { } m) yield return ("healthCheck.port", m);
             foreach (var (field, o) in host.Locations.Select((l, i) => ($"locations[{i}].upstreamOptions", l.UpstreamOptions)).Prepend(("upstreamOptions", host.UpstreamOptions)))
             {
-                if (o?.Dynamic is { Kind: DynamicUpstreamKind.A } d && guard.Check(d.Name, d.Port) is { } dm) yield return (field + ".dynamic.name", dm);
+                foreach (var (source, i) in (o?.DnsSources() ?? []).Select((d, i) => (d, i)))
+                    if (source.Kind == DynamicUpstreamKind.A && guard.Check(source.Name, source.Port) is { } dm)
+                        yield return (field + (i == 0 ? ".dynamic" : $".additionalDynamic[{i - 1}]") + ".name", dm);
                 if (o is { ForwardProxy: ForwardProxyMode.Url } && Generation.CaddyConfigGenerator.ForwardProxyUrlError(o.ForwardProxyUrl) is null
                     && Generation.CaddyConfigGenerator.CheckForwardProxy(o.ForwardProxyUrl!, guard) is { } pm)
                     yield return (field + ".forwardProxyUrl", pm);
@@ -135,8 +137,8 @@ internal static class EndpointSecurity
             yield return ("advancedRoutesJson", m);
     }
 
-    private static List<string> SrvUpstreams(SiteHost h) => h.AllUpstreamOptions().Select(o => o.Dynamic)
-        .Where(d => d is { Kind: DynamicUpstreamKind.Srv }).Select(d => d!.Name.Trim().TrimEnd('.').ToLowerInvariant()).ToList();
+    private static List<string> SrvUpstreams(SiteHost h) => h.AllUpstreamOptions().SelectMany(o => o.DnsSources())
+        .Where(d => d.Kind == DynamicUpstreamKind.Srv).Select(d => (d.Name ?? "").Trim().TrimEnd('.').ToLowerInvariant()).ToList();
 
     /// <summary>Semantic comparison (whitespace/formatting changes are not changes).</summary>
     public static bool AdvancedRoutesChanged(string? next, string? previous)
