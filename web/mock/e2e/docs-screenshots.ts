@@ -69,7 +69,7 @@ const shots: Shot[] = [
     name: 'proxy-host-upstream-options',
     path: '/hosts/proxy',
     ready: `__e2e.has('grafana.example.com')`,
-    act: `${openRow('grafana.example.com')}; await new Promise((r) => setTimeout(r, 300)); for (const g of ['Connection', 'Forward proxy']) __e2e.click('button[aria-expanded]', g, __e2e.dialog()); await new Promise((r) => setTimeout(r, 100)); __e2e.setLabel('Response timeout (seconds)', '30', __e2e.dialog()); __e2e.setLabel('Connect', 'url', __e2e.dialog()); await new Promise((r) => setTimeout(r, 100)); __e2e.setLabel('Proxy URL', 'http://svc-caddy@proxy.corp.example.com:3128', __e2e.dialog()); document.activeElement && document.activeElement.blur(); __e2e.withText('h3', 'Advanced upstream options', __e2e.dialog())[0].scrollIntoView({ block: 'start' })`,
+    act: `${openRow('grafana.example.com')}; await new Promise((r) => setTimeout(r, 300)); for (const g of ['Connection', 'Forward proxy']) __e2e.click('summary', g, __e2e.dialog()); await new Promise((r) => setTimeout(r, 100)); __e2e.setLabel('Response timeout (seconds)', '30', __e2e.dialog()); __e2e.setLabel('Connect', 'url', __e2e.dialog()); await new Promise((r) => setTimeout(r, 100)); __e2e.setLabel('Proxy URL', 'http://svc-caddy@proxy.corp.example.com:3128', __e2e.dialog()); document.activeElement && document.activeElement.blur(); __e2e.withText('h3', 'Advanced upstream options', __e2e.dialog())[0].scrollIntoView({ block: 'start' })`,
     actReady: `${dialog} && __e2e.has('Proxy password')`,
     crop: 'dialog',
     height: 1300,

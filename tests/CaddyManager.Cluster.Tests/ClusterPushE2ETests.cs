@@ -62,6 +62,7 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
                     upstreams = new[] { new { scheme = "http", host = "127.0.0.1", port = upstream.Port } },
                     // One host with upstream options and a secret in them, which every server protects with its own key.
                     upstreamOptions = domain.StartsWith("push1") ? new { forwardProxy = "url", forwardProxyUrl = "http://svc@proxy.lan:3128", forwardProxyPassword = "cluster-geheim", rewriteUri = "/v2" } : null,
+                    loadBalancing = "cookie", balancing = new { cookieSecret = "cookie-geheim" },
                 }).OkJsonAsync("POST /api/hosts " + domain);
                 P.FakeFeed?.Raise("Host created");
             }
@@ -73,6 +74,8 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
             var (onPrimary, onNode) = (Options(P), Options(N));
             Assert.Equal(("/v2", "http://svc@proxy.lan:3128", null), (onNode.RewriteUri, onNode.ForwardProxyUrl, onNode.ForwardProxyPassword));
             Assert.NotEqual(onPrimary.ForwardProxyPasswordProtected, onNode.ForwardProxyPasswordProtected);
+            var secret = N.Store.Col<Core.Models.SiteHost>().FindAll().First().Balancing!.CookieSecretProtected!;
+            Assert.Equal("cookie-geheim", N.Services.GetRequiredService<Core.ISecretProtector>().Unprotect(secret));
             Assert.Equal("cluster-geheim", N.Services.GetRequiredService<Core.ISecretProtector>().Unprotect(onNode.ForwardProxyPasswordProtected!));
             // Debounced: the three changes arrive as one sync on the node.
             var nodeSyncs = NodeSyncs() - syncsBefore;

@@ -101,7 +101,7 @@ The hosts are created together and applied. If any draft is invalid, or a domain
 
 | Caddyfile | Becomes |
 |---|---|
-| `reverse_proxy` | A proxy host with its upstreams, load balancing and retries, active and passive health checks, request headers (including `Host`), HTTPS upstreams, and the `http` and NTLM transports with their timeouts, limits, TLS, DNS servers and proxy. `dynamic a` and `dynamic srv`, `rewrite`, `method`, buffers and stream options are included. |
+| `reverse_proxy` | A proxy host with its upstreams, load balancing and retries, active and passive health checks, request headers (including `Host`), HTTPS upstreams, and the `http` and NTLM transports with their timeouts, limits, TLS, DNS servers and proxy. `dynamic a`, `dynamic srv` and `dynamic multi`, `rewrite`, `method`, buffers and stream options are included. |
 | `handle_path` or `handle` with a path and `reverse_proxy` | A location of the proxy host. |
 | `redir` | A redirect with code 301, 302, 303, 307 or 308. A target ending in `{uri}` keeps the path. |
 | `file_server` with `root`, `browse` | A static site. `plain_time_format` in `browse` becomes **Time format of plain-text listings**. `try_files` for a single-page app becomes the SPA fallback. |

@@ -38,8 +38,8 @@ public sealed record ConfigGeneratorInput
     public Validation.LocalEndpointGuard? EndpointGuard { get; init; }
     /// <summary>Plain-text DNS provider secrets (CaddySettings.DnsProviderSecretsProtected, already unprotected) by field name.</summary>
     public IReadOnlyDictionary<string, string> DnsProviderSecrets { get; init; } = new Dictionary<string, string>();
-    /// <summary>Plain-text forward proxy passwords by their protected value (UpstreamOptions.ForwardProxyPasswordProtected).</summary>
-    public IReadOnlyDictionary<string, string> ForwardProxyPasswords { get; init; } = new Dictionary<string, string>();
+    /// <summary>Plain-text secrets of the hosts by their protected value (SiteHost.ProtectedSecrets).</summary>
+    public IReadOnlyDictionary<string, string> HostSecrets { get; init; } = new Dictionary<string, string>();
     /// <summary>Plain-text storage secrets (Redis password / encryption key, custom storage JSON).</summary>
     public StorageSecrets StorageSecrets { get; init; } = StorageSecrets.None;
 }

@@ -53,11 +53,11 @@ public sealed record SettingsSecrets
         };
     }
 
-    /// <summary>Forward proxy passwords of the hosts by their protected value (those that cannot be decrypted are left out).</summary>
-    public static Dictionary<string, string> ForwardProxyPasswords(IEnumerable<SiteHost> hosts, ISecretProtector protector)
+    /// <summary>Secrets of the hosts (forward proxy passwords, cookie secrets) by their protected value (those that cannot be decrypted are left out).</summary>
+    public static Dictionary<string, string> HostSecrets(IEnumerable<SiteHost> hosts, ISecretProtector protector)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var value in hosts.SelectMany(h => h.AllUpstreamOptions()).Select(o => o.ForwardProxyPasswordProtected).OfType<string>().Where(v => v.Length > 0).Distinct())
+        foreach (var value in hosts.SelectMany(h => h.ProtectedSecrets()).Distinct())
         {
             try { map[value] = protector.Unprotect(value); }
             catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or FormatException or ArgumentException or IOException) { }

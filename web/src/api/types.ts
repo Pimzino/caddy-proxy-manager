@@ -83,6 +83,9 @@ export interface ProxyBalancing {
   hashKey?: string | null;
   cookieName?: string | null;
   cookieMaxAgeSeconds?: number | null;
+  /** Input only: absent/null keeps the stored one, "" removes it. */
+  cookieSecret?: string | null;
+  hasCookieSecret?: boolean;
   fallback?: LoadBalancingPolicy | null;
   retries?: number | null;
   /** null/absent = 5 s with several upstreams. */
@@ -117,12 +120,22 @@ export interface DynamicUpstreams {
 /** How Caddy connects to one set of upstreams (a host's or a location's); null/absent members = Caddy's defaults. */
 export interface UpstreamOptions {
   dynamic?: DynamicUpstreams | null;
+  /** Used together with dynamic; their scheme is that of dynamic. */
+  additionalDynamic: DynamicUpstreams[];
   httpVersion: 'auto' | 'http1' | 'h2c' | 'http3';
   dialTimeoutSeconds?: number | null;
   responseHeaderTimeoutSeconds?: number | null;
   readTimeoutSeconds?: number | null;
   writeTimeoutSeconds?: number | null;
+  expectContinueTimeoutSeconds?: number | null;
+  /** -1 = one address after the other. */
+  dialFallbackDelayMs?: number | null;
   disableKeepAlive: boolean;
+  /** -1 = no probes. */
+  keepAliveProbeSeconds?: number | null;
+  maxIdleConns?: number | null;
+  readBufferKb?: number | null;
+  writeBufferKb?: number | null;
   keepAliveIdleSeconds?: number | null;
   maxIdleConnsPerHost?: number | null;
   maxConnsPerHost?: number | null;
@@ -133,6 +146,11 @@ export interface UpstreamOptions {
   resolvers: string[];
   trustedCaPem?: string | null;
   clientCertificateId?: string | null;
+  /** Instead of clientCertificateId: Caddy obtains the certificate for this name. */
+  clientCertificateName?: string | null;
+  /** Ports of https upstreams that speak plain HTTP. */
+  plainHttpPorts: number[];
+  tlsCurves: string[];
   serverName?: string | null;
   tlsHandshakeTimeoutSeconds?: number | null;
   renegotiation: 'never' | 'once' | 'freely';
@@ -150,6 +168,7 @@ export interface UpstreamOptions {
   streamCloseDelaySeconds?: number | null;
   /** Caddy v2.11.3+. */
   streamBufferKb?: number | null;
+  verboseLogs: boolean;
   rewriteMethod?: string | null;
   rewriteUri?: string | null;
 }

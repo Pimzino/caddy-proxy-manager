@@ -510,7 +510,7 @@ public static partial class CaddyfileImporter
     private static readonly string[] ProxyNotMappable = ["handle_response"];
     /// <summary>reverse_proxy fields a location has of its own; the others belong to the host.</summary>
     private static readonly string[] LocationProxyKeys = ["handler", "upstreams", "transport", "dynamic_upstreams", "rewrite", "flush_interval",
-        "request_buffers", "response_buffers", "stream_timeout", "stream_close_delay", "stream_buffer_size"];
+        "request_buffers", "response_buffers", "stream_timeout", "stream_close_delay", "stream_buffer_size", "verbose_logs"];
 
     /// <summary>The level of a log_level vars handler (Caddy v2.11.8 "log_level" directive), or null.</summary>
     private static AccessLogLevel? LogLevel(JsonObject vars) =>

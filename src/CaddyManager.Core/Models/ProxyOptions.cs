@@ -14,6 +14,11 @@ public sealed class ProxyBalancing
     public string? CookieName { get; set; }
     /// <summary>LoadBalancingPolicy.Cookie: lifetime; null = until the browser closes.</summary>
     public int? CookieMaxAgeSeconds { get; set; }
+    /// <summary>LoadBalancingPolicy.Cookie: key of the cookie's value; protected with ISecretProtector. Never on the wire.</summary>
+    [JsonIgnore] public string? CookieSecretProtected { get; set; }
+    /// <summary>Input only: null = keep the stored one, "" = remove it (see UpstreamOptions.ForwardProxyPassword).</summary>
+    [BsonIgnore] public string? CookieSecret { get; set; }
+    [BsonIgnore] public bool HasCookieSecret => !string.IsNullOrEmpty(CookieSecretProtected);
     /// <summary>Policy for requests without the header, query parameter or cookie; null = random.</summary>
     public LoadBalancingPolicy? Fallback { get; set; }
     /// <summary>Most retries per request; null = only limited by TryDurationSeconds.</summary>
@@ -102,6 +107,11 @@ public sealed class UpstreamOptions
 {
     /// <summary>When set, the upstreams come from DNS; the listed ones are only used while the lookup fails.</summary>
     public DynamicUpstreams? Dynamic { get; set; }
+    /// <summary>
+    /// Further DNS names whose upstreams are used together with those of Dynamic (upstreams.multi). Their Scheme is the one
+    /// of Dynamic. Caddy then never falls back to the listed upstreams.
+    /// </summary>
+    public List<DynamicUpstreams> AdditionalDynamic { get; set; } = new();
 
     // ---- connection
     public UpstreamHttpVersion HttpVersion { get; set; } = UpstreamHttpVersion.Auto;
@@ -110,7 +120,15 @@ public sealed class UpstreamOptions
     public int? ResponseHeaderTimeoutSeconds { get; set; }
     public int? ReadTimeoutSeconds { get; set; }
     public int? WriteTimeoutSeconds { get; set; }
+    /// <summary>Wait this long for "100 Continue" before the body of a request with "Expect: 100-continue" is sent; null = do not wait.</summary>
+    public int? ExpectContinueTimeoutSeconds { get; set; }
+    /// <summary>Head start of IPv6 before IPv4 is tried too; -1 = one after the other. null = Caddy's 300 ms.</summary>
+    public int? DialFallbackDelayMs { get; set; }
     public bool DisableKeepAlive { get; set; }
+    /// <summary>Interval of TCP keep-alive probes on idle connections; -1 = none. null = Caddy's 30 s.</summary>
+    public int? KeepAliveProbeSeconds { get; set; }
+    /// <summary>Idle connections kept for all of these upstreams together; null = no limit.</summary>
+    public int? MaxIdleConns { get; set; }
     /// <summary>null = Caddy's 2 minutes.</summary>
     public int? KeepAliveIdleSeconds { get; set; }
     /// <summary>null = Caddy's 32.</summary>
@@ -118,6 +136,9 @@ public sealed class UpstreamOptions
     public int? MaxConnsPerHost { get; set; }
     /// <summary>null = Caddy's 10 MiB.</summary>
     public int? MaxResponseHeaderKb { get; set; }
+    /// <summary>Buffers of each connection; null = Caddy's 4 KiB.</summary>
+    public int? ReadBufferKb { get; set; }
+    public int? WriteBufferKb { get; set; }
     /// <summary>Do not ask the upstream for compressed responses on Caddy's own account.</summary>
     public bool DisableCompression { get; set; }
     public UpstreamProxyProtocol ProxyProtocol { get; set; } = UpstreamProxyProtocol.None;
@@ -131,6 +152,15 @@ public sealed class UpstreamOptions
     public string? TrustedCaPem { get; set; }
     /// <summary>Certificate.Id presented to upstreams that ask for a client certificate.</summary>
     public string? ClientCertificateId { get; set; }
+    /// <summary>
+    /// Instead of ClientCertificateId: name whose certificate Caddy obtains and renews itself (like
+    /// CaddySettings.CertificateNames) and presents to upstreams that ask for one.
+    /// </summary>
+    public string? ClientCertificateName { get; set; }
+    /// <summary>Ports of these upstreams that speak HTTP although the others use TLS.</summary>
+    public List<int> PlainHttpPorts { get; set; } = new();
+    /// <summary>Key exchange groups offered to the upstream, best first; empty = Go's defaults.</summary>
+    public List<string> TlsCurves { get; set; } = new();
     /// <summary>TLS server name (SNI) and the name the certificate is checked against.</summary>
     public string? ServerName { get; set; }
     public int? TlsHandshakeTimeoutSeconds { get; set; }
@@ -161,6 +191,12 @@ public sealed class UpstreamOptions
     public int? StreamCloseDelaySeconds { get; set; }
     /// <summary>Copy buffer of upgraded connections. Caddy v2.11.3+.</summary>
     public int? StreamBufferKb { get; set; }
+
+    /// <summary>Extra Debug entries about each proxied request in the Caddy log (only with CaddySettings.LogLevel "debug").</summary>
+    public bool VerboseLogs { get; set; }
+
+    /// <summary>Every DNS source.</summary>
+    public IEnumerable<DynamicUpstreams> DnsSources() => Dynamic is null ? [] : (AdditionalDynamic ?? []).Prepend(Dynamic);
 
     // ---- rewrite of the request sent to the upstream
     public string? RewriteMethod { get; set; }

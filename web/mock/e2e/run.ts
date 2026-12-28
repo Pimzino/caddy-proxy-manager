@@ -359,11 +359,11 @@ async function upstreamOptionsScenario() {
       await page.eval(`__e2e.click('button[type="submit"]', 'Save', __e2e.dialog())`);
       await page.waitFor('the editor to close after saving', `!document.querySelector('[aria-modal="true"]')`, 10_000);
     };
-    const group = (title: string) => page.eval(`__e2e.click('button[aria-expanded]', ${js(title)}, __e2e.dialog())`);
+    const group = (title: string) => page.eval(`__e2e.click('summary', ${js(title)}, __e2e.dialog())`);
     await page.goto(`${mock.base}/hosts/proxy`, `__e2e.has('grafana.example.com')`, 'the proxy hosts list');
     await open();
     await check(S, ['UPOPT-1'], 'every group of advanced options is collapsed, and saving an untouched host stores none', async () => {
-      const expanded = await page.eval(`__e2e.all('button[aria-expanded="true"]', __e2e.dialog()).length`);
+      const expanded = await page.eval(`__e2e.all('details[open]', __e2e.dialog()).length`);
       await save();
       const h = await find();
       return eq([expanded, h.balancing ?? null, h.passiveHealthCheck ?? null, h.upstreamOptions ?? null], [0, null, null, null], 'stored options');
@@ -380,7 +380,7 @@ async function upstreamOptionsScenario() {
     await page.eval(`__e2e.setLabel('Response timeout (seconds)', '30', __e2e.dialog())`);
     await group('Forward proxy');
     await page.eval(`__e2e.setLabel('Connect', 'url', __e2e.dialog())`);
-    await page.eval(`__e2e.click('button[aria-expanded]', 'Forward proxy', __e2e.dialog())`);
+    await group('Forward proxy');
     await page.eval(`__e2e.click('button[type="submit"]', 'Save', __e2e.dialog())`);
     await check(S, ['UPOPT-2'], 'an error in a collapsed group opens it', async () => {
       await page.waitFor('the proxy error', `__e2e.has('Enter the proxy as a URL')`);
@@ -401,7 +401,7 @@ async function upstreamOptionsScenario() {
 
     await open();
     await check(S, ['UPOPT-4'], 'the collapsed groups say how much is set, and the password is not shown', async () => {
-      const counts = await page.eval(`__e2e.all('button[aria-expanded]', __e2e.dialog()).map((b) => __e2e.norm(b.textContent)).filter((t) => / set$/.test(t)).map((t) => t.split(/[A-Z]/)[1] && t.match(/\\d+ set$/)[0])`);
+      const counts = await page.eval(`__e2e.all('summary', __e2e.dialog()).map((b) => __e2e.norm(b.textContent)).filter((t) => / set$/.test(t)).map((t) => t.split(/[A-Z]/)[1] && t.match(/\\d+ set$/)[0])`);
       await group('Forward proxy');
       const password = await page.eval(`[__e2e.control('Proxy password', __e2e.dialog()).value, __e2e.control('Proxy password', __e2e.dialog()).placeholder]`);
       return eq([counts, password], [['2 set', '1 set', '1 set'], ['', 'unchanged']], 'groups');
@@ -410,6 +410,19 @@ async function upstreamOptionsScenario() {
     await page.eval(`__e2e.setLabel('Request header', 'X-Tenant', __e2e.dialog())`);
     await check(S, ['UPOPT-5'], 'a header policy asks for the header, not for weights', async () => eq(await page.eval(`!!document.querySelector('[aria-label="Upstream 2 weight"]')`), false, 'weights shown'));
     await save();
+    await open();
+    await page.eval(`__e2e.setLabel('Load balancing', 'cookie', __e2e.dialog())`);
+    await page.eval(`__e2e.setLabel('Cookie secret', 'geheim', __e2e.dialog())`);
+    await group('Upstreams from DNS');
+    await page.eval(`__e2e.setLabel('Find the upstreams with', 'a', __e2e.dialog())`);
+    await page.eval(`__e2e.click('button', 'Add another DNS name', __e2e.dialog())`);
+    await page.waitFor('the second name', `__e2e.has('And with (2)')`);
+    await page.eval(`__e2e.setLabel('Find the upstreams with', '', __e2e.dialog())`);
+    await save();
+    await check(S, ['UPOPT-7'], 'the cookie secret is stored but not returned, and going back to the list removes every DNS name', async () => {
+      const h = await find();
+      return eq([h.balancing?.hasCookieSecret, JSON.stringify(h).includes('geheim'), h.upstreamOptions?.dynamic ?? null, h.upstreamOptions?.additionalDynamic], [true, false, null, []], 'saved options');
+    });
     await check(S, ['UPOPT-6'], 'the password survives a save, and the header is stored', async () => {
       const h = await find();
       return eq([h.balancing?.hashKey, h.upstreamOptions?.hasForwardProxyPassword], ['X-Tenant', true], 'saved options');

@@ -92,6 +92,7 @@ To protect the server, some targets on this server are refused. "This server" me
 The sticky options have fields of their own:
 
 - **Cookie name** (default `lb`) and **Cookie lifetime (seconds)** (default: until the browser closes) for the cookie.
+- **Cookie secret** for the cookie. The cookie holds a hash of the upstream's address. With a secret, visitors cannot work out the address from it, or pick another upstream. The secret is stored encrypted and never shown again. Leave the field empty to keep it, or turn on **Remove the stored secret**. A duplicated host does not get it. After a change every visitor is assigned to an upstream anew.
 - **Without the cookie**, **Without the header** or **Without the parameter**: how requests are spread that do not carry it. The default is random.
 
 With more than one upstream, Caddy retries a request that cannot reach a backend on another upstream for up to 5 seconds. See [Retries](#retries) to change that.
@@ -205,14 +206,18 @@ With **Count failed requests** on, Caddy takes an upstream out of rotation after
 | Write timeout (seconds) | none | Longest pause while Caddy sends to the upstream. |
 | Most connections per upstream | no limit | Further requests wait until a connection is free. |
 | Idle connections kept per upstream | `32` | Connections kept for the next requests. |
+| Idle connections kept in total | no limit | The same for all upstreams together. |
 | Close idle connections after (seconds) | `120` | Set it below the idle timeout of the upstream if requests sometimes fail with `502` after a quiet time. |
+| TCP probe every (seconds) | `30` | Keeps firewalls from forgetting quiet connections. `-1` turns the probes off. |
+| Wait for “100 Continue” (seconds) | do not wait | Only for requests with the header `Expect: 100-continue`. Caddy then sends the body when the upstream accepts the request, or after this time. |
+| Head start of IPv6 (ms) | `300` | For names with IPv6 and IPv4 addresses: how long Caddy waits for IPv6 before it also tries IPv4. With `-1` it tries IPv4 only after IPv6 has failed. |
 | Largest response headers (KiB) | `10240` | Larger headers end in `502`. |
 | Source address | chosen by Windows | IP address of this server the connections come from. |
 | DNS servers | those of Windows | IP addresses, with an optional port, for the names of these upstreams. With several, Caddy picks one at random for each lookup. |
 | New connection for every request | off | Turns keep-alive off. |
 | Do not ask the upstream for compression | off | Normally Caddy asks for gzip when the client did not, and unpacks the answer. |
 
-With HTTP/3, Caddy ignores the timeouts, limits, source address, DNS servers, PROXY protocol and forward proxy, so saving them together is refused. With **Upstream uses Windows authentication (NTLM)**, only **Automatic** and **HTTP/1.1 only** are possible.
+With HTTP/3, Caddy ignores the timeouts, limits, source address, DNS servers, PROXY protocol and forward proxy, so saving them together is refused. The same applies to read and write buffers and **Ports without TLS**. With **Upstream uses Windows authentication (NTLM)**, only **Automatic** and **HTTP/1.1 only** are possible.
 
 ### TLS to the upstreams
 
@@ -223,10 +228,17 @@ This group appears for `https` upstreams.
 | Trusted CA certificates (PEM) | those Windows trusts | Paste the certificate of your own CA, or the backend's self-signed certificate. Caddy then accepts only certificates from there. This is safer than **Skip upstream certificate verification**. |
 | Server name | the upstream's host name | Sent as SNI, and the name the certificate must be valid for. |
 | Client certificate | None | A certificate from [Certificates](certificates.md) that Caddy presents when the upstream asks for one. It cannot be deleted while a host uses it. |
+| Client certificate by name | empty | Instead of **Client certificate**: Caddy obtains and renews a certificate for this name itself. See below. |
 | Renegotiation | Never | TLS 1.2 only. IIS needs **Once** when it asks for a client certificate for only a part of a site. |
 | Handshake timeout (seconds) | none | How long the TLS handshake may take. |
+| Ports without TLS | none | Upstreams on these ports are contacted over plain HTTP although the others use `https`. |
+| Key exchange groups | Caddy's default | The groups Caddy offers to the upstream, for backends that fail with some of them. |
 
 If the files of the client certificate cannot be read, the host is applied without it and saving shows a warning. The upstream then refuses the connection.
+
+**Client certificate by name** works like a name under [Certificates without a site](acme.md#certificates-without-a-site): an internal name such as `proxy.corp.internal` gets a certificate from Caddy's internal CA, which the upstream must trust. A public name gets one from the ACME CA, and needs public DNS and reachable ports or the DNS challenge. The name can also be that of a host. If that host has a custom certificate or obtains its certificate on demand, no client certificate is presented and saving shows a warning.
+
+These settings are separate from the host's **TLS** tab, which applies to the connections of visitors.
 
 ### Forward proxy
 
@@ -249,6 +261,9 @@ If the files of the client certificate cannot be read, the host is applied witho
 | Close WebSockets after (seconds) | never | Ends WebSockets and other upgraded connections after this time. |
 | Keep WebSockets open after a change (seconds) | closed at once | Every saved change loads a new configuration, which closes open WebSockets. With a value they stay open for that long. |
 | WebSocket buffer (KiB) | `32` | Needs Caddy `v2.11.3` or later. |
+| Read buffer per connection (KiB) | `4` | Memory for reading from each upstream connection. |
+| Write buffer per connection (KiB) | `4` | Memory for writing to each upstream connection. |
+| Log every step of proxied requests | off | Adds many lines to the Caddy log, for troubleshooting. It has an effect only while **Caddy log level** in [Caddy settings](caddy-settings.md) is **Debug (verbose)**. |
 
 Buffers use memory for every open request. While HTTP/3 is on, the request buffer has at least 4 KiB (see [HTTP/3](caddy-settings.md#http3)).
 
@@ -270,10 +285,11 @@ Caddy can look its upstreams up in DNS while it serves requests, for services wh
 | Keep the last answer for (seconds) | off | Only for SRV records: used when a lookup fails. |
 | Look up again after (seconds) | `60` | How long an answer is used. |
 
-- The upstreams in the list are used only while the lookup fails. The list may be empty.
+- **Add another DNS name** uses the upstreams of several names together, up to 20. They share the scheme.
+- With one name, the upstreams in the list are used only while the lookup fails. The list may be empty. With several names the list must be empty, because Caddy never uses it then: while no lookup succeeds, the host answers `503`.
 - Only the **Admin** role can add or change SRV records, because they can point to any port, also on this server.
 - The active health check does not run for upstreams from DNS. The priority and weight of SRV records are not used.
-- With `https` and a name, the certificate must be valid for that name, unless you set **Server name**.
+- With `https` and a name, the certificate must be valid for that name, unless you set **Server name**. With several different names, **Server name** is required.
 
 ## Compression
 

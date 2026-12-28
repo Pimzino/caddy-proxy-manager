@@ -424,6 +424,11 @@ public sealed class NodeSync(
             options.ForwardProxyPasswordProtected = string.IsNullOrEmpty(options.ForwardProxyPassword) ? null : secrets.Protect(options.ForwardProxyPassword);
             options.ForwardProxyPassword = null;
         }
+        foreach (var balancing in content.Hosts.Select(h => h.Balancing).OfType<ProxyBalancing>())
+        {
+            balancing.CookieSecretProtected = string.IsNullOrEmpty(balancing.CookieSecret) ? null : secrets.Protect(balancing.CookieSecret);
+            balancing.CookieSecret = null;
+        }
 
         // ---- replace the replicated collections in one transaction
         try

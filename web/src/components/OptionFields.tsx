@@ -14,6 +14,7 @@ export type OptionField = { key: string; label: string; hint?: ReactNode; wide?:
   /** unset / on / off */
   | { kind: 'tristate'; unset: string }
   | { kind: 'select'; unset: string; options: { value: string; label: string }[] }
+  | { kind: 'textarea'; placeholder?: string }
   | { kind: 'chips'; placeholder?: string }
   /** Several of a fixed list, in the order of that list. */
   | { kind: 'choices'; options: { value: string; label?: string }[] }
@@ -144,8 +145,10 @@ function OptionInput({ field: f, value, onChange, error, disabled }: { field: Op
           <option value="true">On</option>
           <option value="false">Off</option>
         </Select>
+      ) : f.kind === 'textarea' ? (
+        <Textarea mono rows={4} spellCheck={false} placeholder={f.placeholder} value={(value as string | null) ?? ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled} />
       ) : f.kind === 'chips' ? (
-        <ChipInput value={(value as string[] | undefined) ?? []} onChange={onChange} placeholder={f.placeholder} disabled={disabled} />
+        <ChipInput value={((value as (string | number)[] | undefined) ?? []).map(String)} onChange={onChange} placeholder={f.placeholder} disabled={disabled} />
       ) : f.kind === 'lines' ? (
         <LinesInput value={(value as string[] | undefined) ?? []} onChange={onChange} parse={parseLines} format={(v) => v.join('\n')} placeholder={f.placeholder} disabled={disabled} />
       ) : (

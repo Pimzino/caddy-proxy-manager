@@ -31,7 +31,7 @@ import { upstreamUrl } from '@/lib/format';
 import NotFoundPage from '@/pages/NotFoundPage';
 import { HostEditor } from './HostEditor';
 import { HOST_KINDS, kindMeta, newHost, toFields } from './hostModel';
-import { withoutStoredPassword } from './upstreamOptions';
+import { withoutStoredPassword, withoutStoredSecret } from './upstreamOptions';
 
 type EditorState = { host?: SiteHost; initial: SiteHostFields; readOnly: boolean } | null;
 
@@ -93,6 +93,7 @@ function HostsList({ kind }: { kind: HostKind }) {
     const fields = toFields(h);
     const copy = {
       ...fields,
+      balancing: withoutStoredSecret(fields.balancing),
       upstreamOptions: withoutStoredPassword(fields.upstreamOptions),
       locations: fields.locations.map((l) => ({ ...l, upstreamOptions: withoutStoredPassword(l.upstreamOptions) })),
     };

@@ -19,6 +19,8 @@ public static partial class CaddyfileImporter
     private static int? Whole(JsonNode? n, long unit) =>
         n is JsonValue v && v.TryGetValue<long>(out var x) && x > 0 && x % unit == 0 && x / unit <= int.MaxValue ? (int)(x / unit) : null;
 
+    private static bool Negative(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var x) && x < 0;
+
     /// <summary>Stores the value when it could be read.</summary>
     private static bool Set<T>(T? value, Action<T> store) where T : struct
     {
@@ -37,6 +39,13 @@ public static partial class CaddyfileImporter
     private static DynamicUpstreams? DynamicSource(JsonNode node, UpstreamOptions o)
     {
         if (node is not JsonObject s) return null;
+        if (Str(s["source"]) == "multi")
+        {
+            var all = (s["sources"] as JsonArray)?.Select(x => x is JsonObject && Str(x["source"]) != "multi" ? DynamicSource(x, o) : null).ToList() ?? [];
+            if (all.Count == 0 || all.Contains(null) || s.Any(p => p.Key is not ("source" or "sources"))) return null;
+            o.AdditionalDynamic = all.Skip(1).OfType<DynamicUpstreams>().ToList();
+            return all[0];
+        }
         var d = new DynamicUpstreams { Name = (Str(s["name"]) ?? "").TrimEnd('.') };
         var known = new List<string> { "source", "name", "refresh", "resolver" };
         switch (Str(s["source"]))
@@ -85,12 +94,13 @@ public static partial class CaddyfileImporter
         {
             var ok = key switch
             {
-                "flush_interval" => value is JsonValue v && v.TryGetValue<long>(out var ns) && ns < 0 ? Set<int>(-1, x => o.FlushIntervalMs = x) : Set(Whole(value, Millisecond), x => o.FlushIntervalMs = x),
+                "flush_interval" => Set(Negative(value) ? -1 : Whole(value, Millisecond), x => o.FlushIntervalMs = x),
                 "request_buffers" => Set(Whole(value, Kibibyte), x => o.RequestBuffersKb = x),
                 "response_buffers" => Set(Whole(value, Kibibyte), x => o.ResponseBuffersKb = x),
                 "stream_timeout" => Set(Whole(value, Second), x => o.StreamTimeoutSeconds = x),
                 "stream_close_delay" => Set(Whole(value, Second), x => o.StreamCloseDelaySeconds = x),
                 "stream_buffer_size" => Set(Whole(value, Kibibyte), x => o.StreamBufferKb = x),
+                "verbose_logs" => value is JsonValue verbose && (o.VerboseLogs = verbose.GetValueKind() == JsonValueKind.True) | verbose.GetValueKind() == JsonValueKind.False,
                 "rewrite" => value is JsonObject rw && rw.All(p => p.Key is "method" or "uri")
                              && (rw["method"] is null || SetText(Str(rw["method"]), x => o.RewriteMethod = x)) && (rw["uri"] is null || SetText(Str(rw["uri"]), x => o.RewriteUri = x)),
                 _ => true,
@@ -108,6 +118,10 @@ public static partial class CaddyfileImporter
             case "response_header_timeout": return Set(Whole(value, Second), x => o.ResponseHeaderTimeoutSeconds = x);
             case "read_timeout": return Set(Whole(value, Second), x => o.ReadTimeoutSeconds = x);
             case "write_timeout": return Set(Whole(value, Second), x => o.WriteTimeoutSeconds = x);
+            case "expect_continue_timeout": return Set(Whole(value, Second), x => o.ExpectContinueTimeoutSeconds = x);
+            case "dial_fallback_delay": return Set(Negative(value) ? -1 : Whole(value, Millisecond), x => o.DialFallbackDelayMs = x);
+            case "read_buffer_size": return Set(Whole(value, Kibibyte), x => o.ReadBufferKb = x);
+            case "write_buffer_size": return Set(Whole(value, Kibibyte), x => o.WriteBufferKb = x);
             case "max_conns_per_host": return Set(Int(value), x => o.MaxConnsPerHost = x);
             case "max_response_header_size": return Set(Whole(value, Kibibyte), x => o.MaxResponseHeaderKb = x);
             case "compression": return value is JsonValue c && (o.DisableCompression = c.GetValueKind() == JsonValueKind.False) | c.GetValueKind() == JsonValueKind.True;
@@ -125,9 +139,11 @@ public static partial class CaddyfileImporter
                     _ => null,
                 };
                 return Set(version, x => o.HttpVersion = x);
-            case "keep_alive" when value is JsonObject ka && ka.All(p => p.Key is "enabled" or "idle_timeout" or "max_idle_conns_per_host"):
+            case "keep_alive" when value is JsonObject ka && ka.All(p => p.Key is "enabled" or "idle_timeout" or "max_idle_conns_per_host" or "max_idle_conns" or "probe_interval"):
                 o.DisableKeepAlive = ka["enabled"] is JsonValue e && e.GetValueKind() == JsonValueKind.False;
-                return (ka["idle_timeout"] is null || Set(Whole(ka["idle_timeout"], Second), x => o.KeepAliveIdleSeconds = x))
+                return (ka["max_idle_conns"] is null || Set(Int(ka["max_idle_conns"]), x => o.MaxIdleConns = x))
+                       && (ka["probe_interval"] is null || Set(Negative(ka["probe_interval"]) ? -1 : Whole(ka["probe_interval"], Second), x => o.KeepAliveProbeSeconds = x))
+                       && (ka["idle_timeout"] is null || Set(Whole(ka["idle_timeout"], Second), x => o.KeepAliveIdleSeconds = x))
                        && (ka["max_idle_conns_per_host"] is null || Set(Int(ka["max_idle_conns_per_host"]), x => o.MaxIdleConnsPerHost = x));
             case "network_proxy" when Str(value?["from"]) == "none":
                 o.ForwardProxy = ForwardProxyMode.None;
@@ -150,6 +166,13 @@ public static partial class CaddyfileImporter
         switch (key)
         {
             case "server_name": return SetText(Str(value), x => o.ServerName = x);
+            case "client_certificate_automate": return SetText(Str(value), x => o.ClientCertificateName = x);
+            case "except_ports" when value is JsonArray ports && ports.All(p => int.TryParse(Str(p), out _)):
+                o.PlainHttpPorts = ports.Select(p => int.Parse(Str(p)!)).ToList();
+                return true;
+            case "curves" when value is JsonArray curves && curves.All(c => CaddyConfigGenerator.CurveNames.Contains(Str(c))):
+                o.TlsCurves = curves.Select(c => Str(c)!).ToList();
+                return true;
             case "handshake_timeout": return Set(Whole(value, Second), x => o.TlsHandshakeTimeoutSeconds = x);
             case "renegotiation": return Enum.TryParse<UpstreamRenegotiation>(Str(value), true, out var r) && (o.Renegotiation = r) == r;
             case "ca" when Str(value?["provider"]) == "inline" && value!["trusted_ca_certs"] is JsonArray ders:
@@ -194,6 +217,7 @@ public static partial class CaddyfileImporter
                 (LoadBalancingPolicy.RandomChoose, "choose") => Set(Int(value), x => b.RandomChoose = x),
                 (LoadBalancingPolicy.Header, "field") or (LoadBalancingPolicy.Query, "key") => SetText(Str(value), x => b.HashKey = x),
                 (LoadBalancingPolicy.Cookie, "name") => SetText(Str(value), x => b.CookieName = x == "lb" ? null : x),
+                (LoadBalancingPolicy.Cookie, "secret") => SetText(Str(value), x => b.CookieSecret = x),
                 (LoadBalancingPolicy.Cookie, "max_age") => Set(Whole(value, Second), x => b.CookieMaxAgeSeconds = x),
                 (_, "fallback") => value is JsonObject { Count: 1 } && Enum.GetValues<LoadBalancingPolicy>().Where(p => CaddyConfigGenerator.PolicyName(p) == Str(value["policy"])).ToList() is [var f]
                                    && Set<LoadBalancingPolicy>(f, x => b.Fallback = x),
