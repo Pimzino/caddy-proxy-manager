@@ -305,7 +305,7 @@ export interface AccessLogField {
   value: string;
 }
 
-/** PHP of a static site (Core Models/WebsiteOptions.cs). While this exists, scripts are never sent as text, also when it is off. */
+/** PHP of a static site (Core Models/WebsiteOptions.cs). Scripts are never sent as text, with or without it. */
 export interface PhpOptions {
   enabled: boolean;
   addresses: string[];

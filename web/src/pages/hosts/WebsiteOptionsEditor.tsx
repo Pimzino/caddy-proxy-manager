@@ -42,7 +42,7 @@ export function PhpGroup({ form, set, errors }: Props) {
     <OptionGroup title="PHP" summary={php.enabled ? php.addresses.join(', ') : 'run scripts with a PHP on this server'} count={php.enabled ? 1 + countSet(PHP_FIELDS, values(php), ['addresses', 'frontController']) : 0} error={under(errors, 'php')}>
       <SwitchField
         label="Run PHP scripts"
-        description="Passes scripts to a PHP you installed and keep running (php-cgi or PHP-FPM); PHP is not included. Once this has been set up, script files are never sent as text, even when it is off again."
+        description="Passes scripts to a PHP you installed and keep running (php-cgi or PHP-FPM); PHP is not included. Script files are never sent as text, with or without PHP."
         checked={php.enabled}
         onChange={(v) => set('php', { ...(form.php ?? newPhp()), enabled: v })}
       />

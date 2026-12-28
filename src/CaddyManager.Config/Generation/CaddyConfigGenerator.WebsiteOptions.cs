@@ -22,6 +22,11 @@ public static partial class CaddyConfigGenerator
     [GeneratedRegex(ScriptPathPattern, RegexOptions.CultureInvariant)]
     internal static partial Regex ScriptPath();
     internal const string ScriptPathPattern = @"(?i)\.((php\d*|phtml|phar|phps)([.:~ _\-][^/]*)?|inc[.: ]*)(/|$)";
+    /// <summary>
+    /// The same for a site without PHP settings, where a script is only there by mistake. Files that people offer as
+    /// downloads stay available: .phar (composer.phar) and archives (plugin.php.zip).
+    /// </summary>
+    internal const string SourcePathPattern = @"(?i)\.((php\d*|phtml|phps)(~[^/]*|:[^/]*|[. _\-]+(bak|backup|old|orig|save|sav|swp|swo|tmp|txt|copy|dist|\d+)[^/]*|[. ]*)|inc[.: ]*)(/|$)";
 
     private static JsonObject Match(JsonObject matcher, params JsonNode[] handlers) => new() { ["match"] = new JsonArray(matcher), ["handle"] = new JsonArray(handlers) };
     private static JsonObject Handle(params JsonNode[] handlers) => new() { ["handle"] = new JsonArray(handlers) };
@@ -321,15 +326,15 @@ public static partial class CaddyConfigGenerator
     /// <summary>
     /// PHP: what Caddy's php_fastcgi directive expands to, with two differences. A script only reaches PHP when the file
     /// matcher found it (or the index script), so "/upload/image.jpg/x.php" never runs image.jpg. And whatever PHP does not
-    /// take is answered with 404 when it is a script file, so its source is never sent: not while PHP is switched off, not
-    /// when the settings are unusable, and not for backup copies such as config.php.bak. When PHP is stopped, the proxy
-    /// answers 502; the file server never sees the request.
+    /// take is answered with 404 when it is a script file, so its source is never sent: not on a site without PHP, not while
+    /// PHP is switched off, not when the settings are unusable, and not for backup copies such as config.php.bak. When PHP is
+    /// stopped, the proxy answers 502; the file server never sees the request.
     /// https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/fastcgi/caddyfile.go
     /// </summary>
     private static void AddPhp(JsonArray routes, SiteHost h, string root, string label, Ctx ctx)
     {
-        if (h.Php is not { } p) return;
-        if (p.Enabled && Usable(WebsiteValidation.PhpError(p), "PHP was", label, ctx))
+        var p = h.Php;
+        if (p is { Enabled: true } && Usable(WebsiteValidation.PhpError(p), "PHP was", label, ctx))
         {
             var upstreams = new JsonArray();
             foreach (var address in p.Addresses)
@@ -341,10 +346,10 @@ public static partial class CaddyConfigGenerator
             if (upstreams.Count > 0) AddPhpRoutes(routes, p, root, upstreams, ctx);
         }
         // Extensions of the site's own ("split" in a Caddyfile) are scripts as well.
-        var own = p.Extensions.Select(e => e[1..]).Where(e => Regex.IsMatch(e, "^[a-z0-9]+$")).ToList();
+        var own = (p?.Extensions ?? []).Select(e => e[1..]).Where(e => Regex.IsMatch(e, "^[a-z0-9]+$")).ToList();
         routes.Add(new JsonObject
         {
-            ["match"] = new JsonArray(new[] { ScriptPathPattern }.Concat(own.Count == 0 ? [] : [$@"(?i)\.({string.Join("|", own)})([.:~ _\-][^/]*)?(/|$)"])
+            ["match"] = new JsonArray(new[] { p is null ? SourcePathPattern : ScriptPathPattern }.Concat(own.Count == 0 ? [] : [$@"(?i)\.({string.Join("|", own)})([.:~ _\-][^/]*)?(/|$)"])
                 .Select((pattern, i) => (JsonNode)new JsonObject { ["path_regexp"] = new JsonObject { ["name"] = "cpm_script" + i, ["pattern"] = pattern } }).ToArray()),
             ["handle"] = new JsonArray(NotFound(ctx)),
         });
