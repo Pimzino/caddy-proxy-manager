@@ -304,7 +304,7 @@ public static partial class CaddyConfigGenerator
                 ctx.Warn($"Host '{label}': the listing template was not applied: {problem.Message}");
             // With backslashes Caddy names the template after the whole path (path.Base in browse.go makeBrowseTemplate) while
             // Go names the parsed file "list.html", so the listing stays empty. Windows accepts forward slashes.
-            // https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/fileserver/browse.go
+            // Reported: https://github.com/caddyserver/caddy/issues/8612 (remove this once the pinned Caddy has the fix).
             else browse["template_file"] = template.Replace('\\', '/');
         }
     }
