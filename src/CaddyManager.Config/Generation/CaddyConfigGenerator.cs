@@ -218,6 +218,7 @@ public static partial class CaddyConfigGenerator
             if (globalPages.Count > 0) errorRoutes.Add(Handle(ErrorSubroute(null, globalPages)));
             if (errorRoutes.Count > 0) srv0["errors"] = new JsonObject { ["routes"] = errorRoutes };
             MergeServerOptions(srv0, s, ctx);
+            ProtectClientCertificates(srv0, connPolicies, httpsHosts, ctx);
             servers[HttpsServerName] = srv0;
         }
 
@@ -250,7 +251,8 @@ public static partial class CaddyConfigGenerator
         var apps = new JsonObject { ["http"] = httpApp };
         var tls = TlsApp(sites, ctx);
         if (tls is not null) apps["tls"] = tls;
-        if (sites.Any(x => x.Host.Tls == TlsMode.Internal) || CertificateNamesWithoutSite(sites, s).Any(n => n.Tls == TlsMode.Internal))
+        if (sites.Any(x => x.Host.Tls == TlsMode.Internal) || CertificateNamesWithoutSite(sites, s).Any(n => n.Tls == TlsMode.Internal)
+            || sites.Any(x => x.Host.Tls != TlsMode.None && x.Host.ClientCertificates is { Checked: true, TrustInternalCa: true }))
         {
             apps["pki"] = new JsonObject { ["certificate_authorities"] = new JsonObject { ["local"] = InternalCa(s, ctx) } };
         }
@@ -487,6 +489,7 @@ public static partial class CaddyConfigGenerator
             AddAccessLogLevels(routes, site, ctx);
         }
         AddFirstRoutes(routes, site, ctx);
+        AddClientCertificateRoutes(routes, site, plainHttp, ctx);
 
         // 1. access list
         if (!string.IsNullOrEmpty(h.AccessListId))
@@ -495,7 +498,7 @@ public static partial class CaddyConfigGenerator
             {
                 if (h.Kind == HostKind.Proxy && h.UpstreamNtlm && al.Users.Any(u => !string.IsNullOrWhiteSpace(u.Username)))
                     ctx.Warn($"Host '{site.Domains[0]}': the access list '{al.Name}' asks for a user name and password (basic auth), but NTLM/Negotiate logins also use the Authorization header, so Windows authentication cannot work on this host. Use an access list with IP rules only.");
-                stripAuthorization = AddAccessListRoutes(routes, al, ctx);
+                stripAuthorization = AddAccessListRoutes(routes, al, site, plainHttp, ctx);
             }
             else
             {
@@ -553,97 +556,6 @@ public static partial class CaddyConfigGenerator
         ["body"] = "403 Forbidden",
         ["headers"] = new JsonObject { ["Content-Type"] = new JsonArray("text/plain; charset=utf-8") },
     };
-
-    /// <summary>Adds IP / basic-auth routes. Returns true when the Authorization header must be stripped before proxying.</summary>
-    private static bool AddAccessListRoutes(JsonArray routes, AccessList al, Ctx ctx)
-    {
-        var rules = al.Rules.Where(r => NetUtil.IsValidCidr(r.Cidr)).ToList();
-        foreach (var bad in al.Rules.Where(r => !NetUtil.IsValidCidr(r.Cidr)))
-            ctx.Warn($"Access list '{al.Name}': invalid address '{bad.Cidr}' was ignored.");
-        var users = al.Users
-            .Where(u => !string.IsNullOrWhiteSpace(u.Username) && !string.IsNullOrWhiteSpace(u.PasswordHash))
-            .GroupBy(u => u.Username, StringComparer.Ordinal).Select(g => g.First())
-            .OrderBy(u => u.Username, StringComparer.Ordinal)
-            .ToList();
-        var hasIp = rules.Count > 0;
-        var hasAuth = users.Count > 0;
-
-        if (hasIp)
-        {
-            // First-match-wins evaluation that records the decision in a variable. Caddy's "terminal" would end the
-            // whole handler chain, so instead the implicit default is set first and the rules follow in REVERSE order:
-            // the last assignment that runs belongs to the first matching rule.
-            var implicitDecision = rules.Any(r => r.Action == IpRuleAction.Allow) ? "deny" : "allow";
-            var decision = new JsonArray { new JsonObject { ["handle"] = new JsonArray(SetIpVar(implicitDecision)) } };
-            for (var i = rules.Count - 1; i >= 0; i--)
-            {
-                var rule = rules[i];
-                decision.Add(new JsonObject
-                {
-                    ["match"] = new JsonArray(new JsonObject
-                    {
-                        [ctx.IpMatcher] = new JsonObject { ["ranges"] = StringArray(NetUtil.ExpandCidr(rule.Cidr)) },
-                    }),
-                    ["handle"] = new JsonArray(SetIpVar(rule.Action == IpRuleAction.Allow ? "allow" : "deny")),
-                });
-            }
-            routes.Add(new JsonObject
-            {
-                ["handle"] = new JsonArray(new JsonObject { ["handler"] = "subroute", ["routes"] = decision }),
-            });
-        }
-
-        var auth = hasAuth ? AuthenticationHandler(al, users) : null;
-        if (hasIp && hasAuth && al.SatisfyAny)
-        {
-            // Allowed IPs pass without credentials; everyone else must authenticate.
-            routes.Add(new JsonObject
-            {
-                ["match"] = new JsonArray(new JsonObject
-                {
-                    ["not"] = new JsonArray(new JsonObject { ["vars"] = new JsonObject { [IpVar] = new JsonArray("allow") } }),
-                }),
-                ["handle"] = new JsonArray(auth),
-            });
-        }
-        else
-        {
-            if (hasIp)
-            {
-                routes.Add(new JsonObject
-                {
-                    ["match"] = new JsonArray(new JsonObject { ["vars"] = new JsonObject { [IpVar] = new JsonArray("deny") } }),
-                    ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)),
-                });
-            }
-            if (auth is not null) routes.Add(new JsonObject { ["handle"] = new JsonArray(auth) });
-        }
-        return hasAuth && !al.PassAuthToUpstream;
-    }
-
-    private static JsonObject SetIpVar(string value) => new() { ["handler"] = "vars", [IpVar] = value };
-
-    private static JsonObject AuthenticationHandler(AccessList al, List<AccessUser> users)
-    {
-        var accounts = new JsonArray();
-        foreach (var u in users)
-            accounts.Add(new JsonObject { ["username"] = u.Username, ["password"] = u.PasswordHash });
-        return new JsonObject
-        {
-            ["handler"] = "authentication",
-            ["providers"] = new JsonObject
-            {
-                ["http_basic"] = new JsonObject
-                {
-                    ["accounts"] = accounts,
-                    ["hash"] = new JsonObject { ["algorithm"] = "bcrypt" },
-                    // bcrypt is deliberately slow; cache successful comparisons.
-                    ["hash_cache"] = new JsonObject(),
-                    ["realm"] = string.IsNullOrWhiteSpace(al.Name) ? "restricted" : al.Name.Replace("\"", "'"),
-                },
-            },
-        };
-    }
 
     private static JsonObject BlockExploitsRoute(Ctx ctx) => new()
     {
@@ -1811,7 +1723,7 @@ public static partial class CaddyConfigGenerator
         var extra = ConnectionPolicyExtra(ctx);
         var global = GlobalHandshakeOptions(ctx.Input.Settings);
         // Sites that need a policy of their own: a certificate chosen by tag, or handshake options of the host.
-        var own = httpsSites.Select(x => (Site: x, Options: HostHandshakeOptions(x.Host)))
+        var own = httpsSites.Select(x => (Site: x, Options: WithClientCertificates(HostHandshakeOptions(x.Host), x, ctx)))
             .Where(x => (x.Site.Host.Tls == TlsMode.Custom && x.Site.Certificate is not null) || x.Options.Count > 0).ToList();
         if (own.Count == 0 && extra is null && global.Count == 0) return null;
         var arr = new JsonArray();
@@ -1845,7 +1757,17 @@ public static partial class CaddyConfigGenerator
         if (extra is not null)
         {
             WarnOverridden(ctx, new JsonObject(arr.SelectMany(p => p!.AsObject().Select(x => x.Key)).Distinct().Select(k => KeyValuePair.Create(k, (JsonNode?)null))), extra, "TLS connection policy JSON");
-            foreach (var policy in arr) CaddyJson.DeepMerge(policy!.AsObject(), extra);
+            foreach (var policy in arr)
+            {
+                var merged = extra;
+                // The JSON may ask for client certificates everywhere, but never loosen the host's own demand.
+                if (policy!["client_authentication"] is not null && extra.ContainsKey("client_authentication"))
+                {
+                    merged = extra.DeepClone().AsObject();
+                    merged.Remove("client_authentication");
+                }
+                CaddyJson.DeepMerge(policy!.AsObject(), merged);
+            }
         }
         return arr;
 

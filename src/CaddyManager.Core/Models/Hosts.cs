@@ -168,6 +168,8 @@ public sealed class SiteHost : Entity
     /// <summary>Also use the error pages for error responses of the backend, PHP or a custom route (handler "intercept"), not only for Caddy's own errors.</summary>
     public bool ErrorPagesForResponses { get; set; }
     public string? AccessListId { get; set; }
+    /// <summary>Client certificates (mutual TLS) for this host; null = not asked for. Only with HTTPS.</summary>
+    public ClientCertificateOptions? ClientCertificates { get; set; }
     /// <summary>Block common exploit patterns (SQLi/path traversal probes) with 403, like NPM.</summary>
     public bool BlockExploits { get; set; }
     /// <summary>Write an access log for this host to logs/access/{firstDomain}.log.</summary>
@@ -237,9 +239,9 @@ public sealed class SiteHost : Entity
     public IEnumerable<string> ProtectedSecrets() =>
         AllUpstreamOptions().Select(o => o.ForwardProxyPasswordProtected).Append(Kind == HostKind.Proxy ? Balancing?.CookieSecretProtected : null).OfType<string>().Where(v => v.Length > 0);
 
-    /// <summary>Certificates this host needs: the one it serves (custom TLS) and client certificates for its upstreams.</summary>
+    /// <summary>Certificates this host needs: the one it serves (custom TLS), the CA of its visitors and client certificates for its upstreams.</summary>
     public IEnumerable<string> UsedCertificateIds() =>
-        (Tls == TlsMode.Custom ? new[] { CertificateId } : []).Concat(AllUpstreamOptions().Select(o => o.ClientCertificateId)).OfType<string>();
+        (Tls == TlsMode.Custom ? new[] { CertificateId } : []).Append(Tls == TlsMode.None ? null : ClientCertificates?.CertificateId).Concat(AllUpstreamOptions().Select(o => o.ClientCertificateId)).OfType<string>();
 }
 
 public enum StreamProtocol { Tcp, Udp }
@@ -267,20 +269,32 @@ public sealed class IpRule
 public sealed class AccessUser
 {
     public string Username { get; set; } = "";
-    /// <summary>bcrypt hash (Caddy http_basic compatible). Never returned by the API.</summary>
+    /// <summary>bcrypt or argon2id hash (Caddy http_basic compatible). Never returned by the API.</summary>
     public string PasswordHash { get; set; } = "";
 }
 
 public sealed class AccessList : Entity
 {
     public string Name { get; set; } = "";
-    /// <summary>true: client passes if EITHER the IP rules allow OR basic auth succeeds. false: must satisfy both.</summary>
+    /// <summary>true: ONE of the IP rules, basic auth, the sign-in service or a client certificate is enough. false: all that are set.</summary>
     public bool SatisfyAny { get; set; }
     public List<AccessUser> Users { get; set; } = new();
     /// <summary>Evaluated in order; first match wins. Implicit final rule: deny if any Allow rule exists, else allow.</summary>
     public List<IpRule> Rules { get; set; } = new();
     /// <summary>Forward the Authorization header to the upstream.</summary>
     public bool PassAuthToUpstream { get; set; }
+    /// <summary>Sign-in through another service; null = none.</summary>
+    public SignInService? SignIn { get; set; }
+    /// <summary>Caddy path matchers (e.g. "/api/public/*") that need no login. IP rules still apply to them.</summary>
+    public List<string> BypassPaths { get; set; } = new();
+    /// <summary>With SatisfyAny: a checked client certificate (SiteHost.ClientCertificates) is enough.</summary>
+    public bool AllowClientCertificate { get; set; }
+    /// <summary>Text of the browser's login prompt; null = the list's name.</summary>
+    public string? Realm { get; set; }
+    /// <summary>Hash of passwords that are set from now on.</summary>
+    public PasswordHashing HashAlgorithm { get; set; } = PasswordHashing.Bcrypt;
+    /// <summary>Check the password hash on every request instead of remembering checked passwords in memory.</summary>
+    public bool DisablePasswordCache { get; set; }
 }
 
 public enum CertificateSource

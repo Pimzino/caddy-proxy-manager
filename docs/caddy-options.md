@@ -34,7 +34,7 @@ When a JSON field replaces an option that is set, saving shows a warning that na
 | Cipher suites for TLS 1.2 | Caddy's secure selection | Accepted suites. TLS 1.3 always uses its own. A host with an RSA certificate needs a suite with `RSA` in its name. |
 | Certificate for clients without a name | empty | The host whose certificate clients get when they connect by IP address. |
 | Certificate for unknown names | empty | The host whose certificate clients get when they ask for a name without a certificate. |
-| Require the same name in TLS and HTTP | off | Refuses a request with `421` when its host differs from the name in the TLS handshake. |
+| Require the same name in TLS and HTTP | off | Refuses a request with `421` when its host differs from the name in the TLS handshake. Always on while a host uses [client certificates](host-options.md#client-certificates). |
 | Permission URL for on-demand certificates | empty | See [On-demand certificates](#on-demand-certificates). |
 | Encrypted ClientHello: public name | empty | See [Encrypted ClientHello](#encrypted-clienthello). |
 | Publish the Encrypted ClientHello keys in DNS | off | Adds the DNS records that browsers need. |

@@ -474,9 +474,12 @@ const BLANK_HOST: SiteHostFields = {
   responseContentType: 'text/plain; charset=utf-8',
 };
 
+const newHash = (b: AccessListInput) => (b.hashAlgorithm === 'argon2id' ? '$argon2id$mock' : '$2a$12$mock');
+const accessListOptions = (b: AccessListInput) => ({ signIn: b.signIn ?? null, bypassPaths: b.bypassPaths ?? [], allowClientCertificate: !!b.allowClientCertificate, realm: b.realm ?? null, hashAlgorithm: b.hashAlgorithm ?? 'bcrypt', disablePasswordCache: !!b.disablePasswordCache });
+
 const accessListOut = (s: MockState, l: MockState['accessLists'][number]): AccessList => ({
   ...l,
-  users: l.users.map((u) => ({ username: u.username, hasPassword: true })),
+  users: l.users.map((u) => ({ username: u.username, hasPassword: true, hashing: u.passwordHash.startsWith('$argon2id$') ? 'argon2id' : 'bcrypt' })),
   usedBy: s.hosts.filter((h) => h.accessListId === l.id).length,
 });
 
@@ -798,7 +801,7 @@ const routes: [string, string, Handler][] = [
     requireRole(s, 'operator');
     const b = c.body as AccessListInput;
     const res = transactional(s, `Access list created: ${b.name}`, () => {
-      const l = { id: newId(), createdAt: iso(), updatedAt: iso(), name: b.name, satisfyAny: b.satisfyAny, passAuthToUpstream: b.passAuthToUpstream, rules: b.rules, users: b.users.map((u) => ({ username: u.username, passwordHash: '$2a$12$mock' })) };
+      const l = { id: newId(), createdAt: iso(), updatedAt: iso(), name: b.name, satisfyAny: b.satisfyAny, passAuthToUpstream: b.passAuthToUpstream, ...accessListOptions(b), rules: b.rules, users: b.users.map((u) => ({ username: u.username, passwordHash: newHash(b) })) };
       s.accessLists.push(l);
       return accessListOut(s, l);
     });
@@ -812,7 +815,7 @@ const routes: [string, string, Handler][] = [
     if (!l) throw new HttpError(404, 'Not found', 'Access list was not found.');
     for (const u of b.users) if (!u.password && !l.users.some((x) => x.username === u.username)) throw new HttpError(400, 'Invalid request', `User ${u.username} needs a password.`, { Users: [`User ${u.username} needs a password.`] });
     const res = transactional(s, `Access list updated: ${b.name}`, () => {
-      Object.assign(l, { name: b.name, satisfyAny: b.satisfyAny, passAuthToUpstream: b.passAuthToUpstream, rules: b.rules, updatedAt: iso(), users: b.users.map((u) => l.users.find((x) => x.username === u.username && !u.password) ?? { username: u.username, passwordHash: '$2a$12$mock' }) });
+      Object.assign(l, { name: b.name, satisfyAny: b.satisfyAny, passAuthToUpstream: b.passAuthToUpstream, ...accessListOptions(b), rules: b.rules, updatedAt: iso(), users: b.users.map((u) => l.users.find((x) => x.username === u.username && !u.password) ?? { username: u.username, passwordHash: newHash(b) }) });
       return accessListOut(s, l);
     });
     audit(s, 'updated', 'accessList', b.name);

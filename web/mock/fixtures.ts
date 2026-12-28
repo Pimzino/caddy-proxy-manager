@@ -25,6 +25,7 @@ import type {
   UserDto,
   WindowsStoreCertificate,
 } from '../src/api/types.ts';
+import { applyPreset } from '../src/lib/signIn.ts';
 
 let seq = 1000;
 export const newId = () => (seq++).toString(16).padStart(12, 'a').slice(-12);
@@ -42,6 +43,8 @@ export interface MockUser extends UserDto {
 export interface StoredAccessList extends Omit<AccessList, 'usedBy' | 'users'> {
   users: { username: string; passwordHash: string }[];
 }
+
+const NO_LOGIN_OPTIONS = { signIn: null, bypassPaths: [], allowClientCertificate: false, realm: null, hashAlgorithm: 'bcrypt' as const, disablePasswordCache: false };
 
 export interface CustomCert extends Certificate {
   usedBy?: never;
@@ -372,6 +375,7 @@ export function createState(): MockState {
     name: 'Office networks',
     satisfyAny: false,
     passAuthToUpstream: false,
+    ...NO_LOGIN_OPTIONS,
     rules: [
       { action: 'allow', cidr: '10.0.0.0/8' },
       { action: 'allow', cidr: '192.168.0.0/16' },
@@ -386,6 +390,7 @@ export function createState(): MockState {
     name: 'Contractors (VPN or login)',
     satisfyAny: true,
     passAuthToUpstream: false,
+    ...NO_LOGIN_OPTIONS,
     rules: [
       { action: 'allow', cidr: '203.0.113.0/24' },
       { action: 'deny', cidr: 'all' },
@@ -396,6 +401,20 @@ export function createState(): MockState {
     ],
     createdAt: iso(40 * DAY),
     updatedAt: iso(3 * DAY),
+  };
+
+  const ssoList: StoredAccessList = {
+    id: 'al-sso00003',
+    name: 'Company sign-in',
+    satisfyAny: true,
+    passAuthToUpstream: false,
+    ...NO_LOGIN_OPTIONS,
+    signIn: { ...applyPreset('authelia', null), host: 'auth.corp.example.com', port: 9091 },
+    bypassPaths: ['/public/*'],
+    rules: [{ action: 'allow', cidr: '10.0.0.0/8' }],
+    users: [],
+    createdAt: iso(20 * DAY),
+    updatedAt: iso(2 * DAY),
   };
 
   const wildcard: Certificate = {
@@ -621,7 +640,7 @@ export function createState(): MockState {
       { id: newId(), createdAt: iso(40 * DAY), updatedAt: iso(40 * DAY), enabled: true, protocol: 'udp', listenPort: 1194, upstreamHost: '10.0.30.20', upstreamPort: 1194, notes: 'OpenVPN' },
       { id: newId(), createdAt: iso(10 * DAY), updatedAt: iso(10 * DAY), enabled: false, protocol: 'tcp', listenPort: 5432, upstreamHost: 'pg01.corp.example.com', upstreamPort: 5432 },
     ],
-    accessLists: [officeList, contractors],
+    accessLists: [officeList, contractors, ssoList],
     certificates: [wildcard, legacy, pki, pfx, store],
     managedCerts,
     caddySettings: {

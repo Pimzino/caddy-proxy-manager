@@ -428,6 +428,8 @@ export interface SiteHostFields {
   /** Also replace error responses of the backend, PHP or a custom route. */
   errorPagesForResponses: boolean;
   accessListId?: string | null;
+  /** Client certificates of visitors; null/absent = not asked for. */
+  clientCertificates?: ClientCertificateOptions | null;
   blockExploits: boolean;
   accessLog: boolean;
   /** Access log level by path (only used with accessLog); the first matching rule wins. */
@@ -499,18 +501,60 @@ export interface IpRule {
   cidr: string;
 }
 
+export type PasswordHashing = 'bcrypt' | 'argon2id';
+
+/** Sign-in through another service (Caddy's forward_auth), part of an access list. */
+export interface SignInService {
+  preset: 'generic' | 'authelia' | 'authentik' | 'oAuth2Proxy';
+  scheme: 'http' | 'https';
+  host: string;
+  port: number;
+  verifyUri: string;
+  copiedHeaders: string[];
+  returnedHeaders: string[];
+  acceptedStatus?: number | null;
+  requiredHeader?: string | null;
+  servicePath?: string | null;
+  signInUrl?: string | null;
+  timeoutSeconds?: number | null;
+  tlsInsecure: boolean;
+  trustedCaPem?: string | null;
+  serverName?: string | null;
+}
+
+/** Client certificates of a host's visitors (mutual TLS). */
+export interface ClientCertificateOptions {
+  mode: 'required' | 'optional' | 'requiredUnchecked' | 'optionalUnchecked';
+  trustedCaPem?: string | null;
+  certificateId?: string | null;
+  trustInternalCa: boolean;
+  pinnedPem?: string | null;
+  headers: { name: string; field: 'subject' | 'issuer' | 'serial' | 'fingerprint' | 'dnsName' | 'email' | 'certificate' }[];
+}
+
+interface AccessListOptions {
+  signIn?: SignInService | null;
+  /** Paths that need no login, e.g. "/public/*". */
+  bypassPaths: string[];
+  /** With satisfyAny: a checked client certificate is enough. */
+  allowClientCertificate: boolean;
+  realm?: string | null;
+  hashAlgorithm: PasswordHashing;
+  disablePasswordCache: boolean;
+}
+
 /** Access list as returned by the API (password hashes never returned). */
-export interface AccessList extends Entity {
+export interface AccessList extends Entity, AccessListOptions {
   name: string;
   satisfyAny: boolean;
   passAuthToUpstream: boolean;
   rules: IpRule[];
-  users: { username: string; hasPassword?: boolean }[];
+  users: { username: string; hasPassword?: boolean; hashing?: PasswordHashing }[];
   usedBy: number;
 }
 
 /** Access list create/update body. A user without password keeps its existing hash on PUT. */
-export interface AccessListInput {
+export interface AccessListInput extends AccessListOptions {
   name: string;
   satisfyAny: boolean;
   passAuthToUpstream: boolean;

@@ -49,6 +49,7 @@ export const docGroups: DocGroup[] = [
       { slug: 'certificates', label: 'Certificates', appRoutes: ['/certificates'] },
       { slug: 'acme', label: 'ACME & DNS challenge' },
       { slug: 'access-lists', label: 'Access lists', appRoutes: ['/access-lists'] },
+      { slug: 'sign-in-services', label: 'Sign-in services' },
       { slug: 'users', label: 'Users & roles', appRoutes: ['/users'] },
       { slug: 'directory-sign-in', label: 'Active Directory sign-in' },
       { slug: 'management-ui', label: 'Management UI access' },

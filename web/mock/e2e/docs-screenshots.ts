@@ -98,6 +98,7 @@ const shots: Shot[] = [
   { name: 'acme-challenge', path: '/settings?tab=caddy', ready: `__e2e.has('Default challenge')`, crop: { section: 'ACME challenge' }, height: 1300 },
   { name: 'access-lists-list', path: '/access-lists', ready: `__e2e.has('Office networks')`, crop: 'main' },
   { name: 'access-list-dialog', path: '/access-lists', ready: `__e2e.has('Contractors (VPN or login)')`, act: openRow('Contractors (VPN or login)'), actReady: `${dialog} && __e2e.has('Satisfy any')`, crop: 'dialog' },
+  { name: 'access-list-sign-in', path: '/access-lists', ready: `__e2e.has('Company sign-in')`, act: `${openRow('Company sign-in')}; await new Promise((r) => setTimeout(r, 300)); [...__e2e.dialog().querySelectorAll('summary')].find((s) => s.textContent.startsWith('How the service')).click(); [...__e2e.dialog().querySelectorAll('h3')].find((h) => h.textContent === 'Sign-in service').scrollIntoView()`, actReady: `${dialog} && __e2e.has('Path that checks a request')`, crop: 'dialog' },
   { name: 'users-list', path: '/users', ready: `__e2e.has('Priya Shah')`, crop: 'main' },
   { name: 'add-user', path: '/users', ready: `__e2e.has('Priya Shah')`, act: openButton('Add user'), actReady: `${dialog} && __e2e.has('At least 12 characters.')`, crop: 'dialog' },
   { name: 'directory-settings', path: '/settings?tab=ldap', ready: `__e2e.has('Role mapping')`, crop: 'main', height: 1300 },

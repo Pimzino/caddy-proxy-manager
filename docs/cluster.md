@@ -18,7 +18,7 @@ A node cannot manage other servers. A primary cannot join another cluster until 
 
 The primary sends each node one bundle with:
 
-- proxy hosts, redirects, static sites, custom responses, streams and access lists
+- proxy hosts, redirects, static sites, custom responses, streams and access lists (a node with an older manager refuses the configuration once it contains sign-in services or client certificates, and keeps the one it has)
 - certificates, including their private keys. A node stores each one as an uploaded certificate under the same ID, whatever its source on the primary (file path, PFX or Windows certificate store).
 - Caddy settings, except these node-local ones: **HTTP port**, **HTTPS port**, **Public HTTPS port**, **Bind addresses**, **Admin API listen address**, **Certificate store path** and the ACME **CA root certificate (path)**
 - the secrets inside those Caddy settings (ACME EAB key, ACME issuer options, DNS provider credentials, Redis password and encryption key, custom storage JSON). They travel inside the encrypted channel and each node stores them encrypted with its own key.

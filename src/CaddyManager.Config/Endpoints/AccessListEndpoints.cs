@@ -1,3 +1,4 @@
+using CaddyManager.Config.Generation;
 using CaddyManager.Config.Validation;
 using CaddyManager.Core;
 using CaddyManager.Core.Models;
@@ -16,12 +17,19 @@ public sealed record AccessListDto
     public bool PassAuthToUpstream { get; init; }
     public List<IpRule> Rules { get; init; } = new();
     public List<AccessUserDto> Users { get; init; } = new();
+    public SignInService? SignIn { get; init; }
+    public List<string> BypassPaths { get; init; } = new();
+    public bool AllowClientCertificate { get; init; }
+    public string? Realm { get; init; }
+    public PasswordHashing HashAlgorithm { get; init; }
+    public bool DisablePasswordCache { get; init; }
     public int UsedBy { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
 }
 
-public sealed record AccessUserDto(string Username, bool HasPassword);
+/// <param name="Hashing">Hash of the stored password (null = no password).</param>
+public sealed record AccessUserDto(string Username, bool HasPassword, PasswordHashing? Hashing = null);
 
 public sealed record AccessListInput
 {
@@ -30,6 +38,12 @@ public sealed record AccessListInput
     public bool PassAuthToUpstream { get; init; }
     public List<IpRule>? Rules { get; init; }
     public List<AccessUserInput>? Users { get; init; }
+    public SignInService? SignIn { get; init; }
+    public List<string>? BypassPaths { get; init; }
+    public bool AllowClientCertificate { get; init; }
+    public string? Realm { get; init; }
+    public PasswordHashing HashAlgorithm { get; init; }
+    public bool DisablePasswordCache { get; init; }
 }
 
 public sealed record AccessUserInput
@@ -62,7 +76,7 @@ internal static class AccessListEndpoints
         {
             if (body is null) return ApiResults.BadRequest("An access list object is required.");
             var list = new AccessList { Id = Entity.NewId() };
-            if (Apply(body, list, previous: null) is { } problem) return problem;
+            if (Apply(body, list, previous: null, await GuardAsync(http, store)) is { } problem) return problem;
             var col = store.Col<AccessList>();
             return await ConfigTransaction.RunAsync(http, $"Access list created: {list.Name}",
                 persist: () => col.Insert(list),
@@ -81,7 +95,7 @@ internal static class AccessListEndpoints
             var existing = col.FindById(id);
             if (existing is null) return ApiResults.NotFound("Access list");
             var list = new AccessList { Id = id, CreatedAt = existing.CreatedAt };
-            if (Apply(body, list, existing) is { } problem) return problem;
+            if (Apply(body, list, existing, await GuardAsync(http, store)) is { } problem) return problem;
             return await ConfigTransaction.RunAsync(http, $"Access list updated: {list.Name}",
                 persist: () => col.Update(list),
                 rollback: () => col.Upsert(existing),
@@ -118,14 +132,24 @@ internal static class AccessListEndpoints
         SatisfyAny = a.SatisfyAny,
         PassAuthToUpstream = a.PassAuthToUpstream,
         Rules = a.Rules,
-        Users = a.Users.Select(u => new AccessUserDto(u.Username, !string.IsNullOrEmpty(u.PasswordHash))).ToList(),
+        Users = a.Users.Select(u => new AccessUserDto(u.Username, !string.IsNullOrEmpty(u.PasswordHash), string.IsNullOrEmpty(u.PasswordHash) ? null : u.PasswordHash.StartsWith("$argon2id$", StringComparison.Ordinal) ? PasswordHashing.Argon2id : PasswordHashing.Bcrypt)).ToList(),
+        SignIn = a.SignIn,
+        BypassPaths = a.BypassPaths ?? new(),
+        AllowClientCertificate = a.AllowClientCertificate,
+        Realm = a.Realm,
+        HashAlgorithm = a.HashAlgorithm,
+        DisablePasswordCache = a.DisablePasswordCache,
         UsedBy = hosts.Count(h => h.AccessListId == a.Id),
         CreatedAt = a.CreatedAt,
         UpdatedAt = a.UpdatedAt,
     };
 
+    /// <summary>Like upstreams, the sign-in service may not be Caddy's admin API, nor (for operators) the manager itself.</summary>
+    private static async Task<LocalEndpointGuard> GuardAsync(HttpContext http, IStore store) =>
+        EndpointSecurity.Guard(store, includeUi: !await EndpointSecurity.IsAdminAsync(http));
+
     /// <summary>Validates the input and fills <paramref name="target"/>. Returns a problem result when invalid.</summary>
-    private static IResult? Apply(AccessListInput input, AccessList target, AccessList? previous)
+    private static IResult? Apply(AccessListInput input, AccessList target, AccessList? previous, LocalEndpointGuard guard)
     {
         var v = new Validator();
         var name = input.Name?.Trim() ?? "";
@@ -153,6 +177,12 @@ internal static class AccessListEndpoints
             if (!seen.Add(username)) { v.Add($"users[{i}].username", $"User '{username}' is listed twice."); continue; }
             if (!string.IsNullOrEmpty(u!.Password))
             {
+                if (input.HashAlgorithm == PasswordHashing.Argon2id)
+                {
+                    if (u.Password.Length > 1000) { v.Add($"users[{i}].password", "Password must be at most 1,000 characters."); continue; }
+                    users.Add(new AccessUser { Username = username, PasswordHash = Passwords.HashArgon2id(u.Password) });
+                    continue;
+                }
                 if (u.Password.Length > 72) { v.Add($"users[{i}].password", "Password must be at most 72 characters (bcrypt limit)."); continue; }
                 users.Add(new AccessUser { Username = username, PasswordHash = Passwords.Hash(u.Password) });
             }
@@ -165,7 +195,29 @@ internal static class AccessListEndpoints
             }
         }
 
+        var service = input.SignIn;
+        if (service is not null)
+        {
+            ModelValidation.Normalize(service);
+            if (CaddyConfigGenerator.SignInFieldProblem(service) is { } problem) v.Add("signIn." + problem.Field, problem.Message);
+            else if (guard.Check(service.Host, service.Port) is { } target2) v.Add("signIn.host", target2);
+            if (users.Count > 0 && CaddyConfigGenerator.CopiedHeaders(service).Any(h => h.To == "Authorization"))
+                v.Add("signIn.copiedHeaders", "Authorization cannot be copied from the service in a list with users: both would use it.");
+        }
+        var bypass = (input.BypassPaths ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        for (var i = 0; i < bypass.Count; i++)
+            if (CaddyConfigGenerator.BypassPathError(bypass[i]) is { } e) v.Add($"bypassPaths[{i}]", e);
+        if (bypass.Count > 100) v.Add("bypassPaths", "At most 100 paths.");
+        if (bypass.Count > 0 && users.Count == 0 && service is null) v.Add("bypassPaths", "These paths are exempt from the login, but the list has no users and no sign-in service.");
+        if (input.AllowClientCertificate && !input.SatisfyAny) v.Add("allowClientCertificate", "A certificate can only stand in for the login with 'Satisfy any'.");
+        if (input.AllowClientCertificate && users.Count == 0 && service is null && rules.Count == 0) v.Add("allowClientCertificate", "Add IP rules, users or a sign-in service for visitors without a certificate.");
+        var realm = string.IsNullOrWhiteSpace(input.Realm) ? null : input.Realm.Trim();
+        if (realm is not null && (realm.Length > 100 || realm.Any(c => char.IsControl(c) || c is '"' or '\\' or '{' or '}'))) v.Add("realm", "At most 100 characters, without quotes, backslashes or braces.");
+        if (!Enum.IsDefined(input.HashAlgorithm)) v.Add("hashAlgorithm", "Choose bcrypt or argon2id.");
+
         if (!v.IsValid) return v.ToResult();
+        (target.SignIn, target.BypassPaths, target.AllowClientCertificate) = (service, bypass, input.AllowClientCertificate);
+        (target.Realm, target.HashAlgorithm, target.DisablePasswordCache) = (realm, input.HashAlgorithm, input.DisablePasswordCache);
         target.Name = name;
         target.SatisfyAny = input.SatisfyAny;
         target.PassAuthToUpstream = input.PassAuthToUpstream;

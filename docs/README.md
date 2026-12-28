@@ -19,7 +19,7 @@ the page for the screen you are on.
 - **Handles certificates.** Automatic certificates from Let's Encrypt, ZeroSSL or your own ACME CA (including the DNS
   challenge for wildcards), Caddy's internal CA, or your own certificates from files, PFX files or the Windows
   certificate store. See [Certificates](certificates.md) and [ACME & DNS challenge](acme.md).
-- **Controls access.** [Access lists](access-lists.md) combine IP rules and basic-authentication users.
+- **Controls access.** [Access lists](access-lists.md) combine IP rules, users and [sign-in services](sign-in-services.md) such as Authelia.
 - **Checks the server.** [Readiness checks](readiness.md) verify firewall rules, ports, DNS, outbound access and more,
   and can fix common problems for you.
 - **Monitors and alerts.** The [dashboard](dashboard.md), [traffic statistics](traffic-statistics.md),
