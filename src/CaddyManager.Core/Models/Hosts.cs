@@ -158,6 +158,15 @@ public sealed class SiteHost : Entity
     public int? MaxWriteChunkKb { get; set; }
     /// <summary>Enable gzip + zstd response compression.</summary>
     public bool Compression { get; set; } = true;
+    public CompressionOptions? CompressionOptions { get; set; }
+    /// <summary>Largest request body in KiB; larger ones get 413. 0 = no limit for this host, null = CaddySettings.MaxRequestBodyKb.</summary>
+    public int? MaxRequestBodyKb { get; set; }
+    /// <summary>Rewrites, redirects and fixed answers by path, method, header or query; the first matching rule is used.</summary>
+    public List<UrlRule> UrlRules { get; set; } = new();
+    /// <summary>Pages shown instead of errors, before CaddySettings.ErrorPages.</summary>
+    public List<ErrorPage> ErrorPages { get; set; } = new();
+    /// <summary>Also use the error pages for error responses of the backend, PHP or a custom route (handler "intercept"), not only for Caddy's own errors.</summary>
+    public bool ErrorPagesForResponses { get; set; }
     public string? AccessListId { get; set; }
     /// <summary>Block common exploit patterns (SQLi/path traversal probes) with 403, like NPM.</summary>
     public bool BlockExploits { get; set; }
@@ -205,6 +214,11 @@ public sealed class SiteHost : Entity
     public string? BrowsePlainTimeFormat { get; set; }
     /// <summary>Rewrite unknown paths to /index.html (single-page apps).</summary>
     public bool SpaFallback { get; set; }
+    /// <summary>PHP scripts of a static site; null = never set up (files are served as they are).</summary>
+    public PhpOptions? Php { get; set; }
+    /// <summary>File server and listing details of a static site; null = Caddy's defaults.</summary>
+    public StaticFileOptions? Files { get; set; }
+    public TemplateOptions? Templates { get; set; }
 
     // ---- Response
     public int ResponseStatus { get; set; } = 404;

@@ -128,8 +128,9 @@ public sealed partial class ReadinessService(
             var clockTask = ClockCheckAsync(ct);
             var connTask = ConnectivityChecksAsync(ctx, ct);
             var dnsTask = DnsChecksAsync(ctx, ct);
+            var phpTask = PhpChecksAsync(ctx.EnabledHosts, ct);
             var fqdnTask = FqdnAsync();
-            await Task.WhenAll(sysTask, fwTask, dnTask, statusTask, clockTask, connTask, dnsTask, fqdnTask);
+            await Task.WhenAll(sysTask, fwTask, dnTask, statusTask, clockTask, connTask, dnsTask, phpTask, fqdnTask);
 
             var (sys, sysError) = sysTask.Result;
             if (sys is { Domain.PartOfDomain: true } && dnTask.Result is var (dn, dnError))
@@ -159,6 +160,7 @@ public sealed partial class ReadinessService(
             if (SmtpAuthCheck(store) is { } smtpAuth) checks.Add(smtpAuth);
             checks.AddRange(dnsTask.Result);
             checks.AddRange(await CaddyChecksAsync(ctx, status, ct));
+            checks.AddRange(phpTask.Result);
 
             var report = new ReadinessReport
             {
@@ -989,6 +991,39 @@ public sealed partial class ReadinessService(
 
     // ------------------------------------------------------------------ DNS
 
+    /// <summary>
+    /// One check per PHP address of the enabled static sites: does a FastCGI server answer, and is it closed to the network?
+    /// FastCGI has no password; whoever reaches the port can run any file PHP can read.
+    /// </summary>
+    internal static async Task<List<ReadinessCheck>> PhpChecksAsync(IEnumerable<SiteHost> hosts, CancellationToken ct)
+    {
+        var sites = hosts.Where(h => h is { Kind: HostKind.Static, Php.Enabled: true })
+            .SelectMany(h => h.Php!.Addresses.Select(a => (Address: a, Site: h.Domains.FirstOrDefault() ?? h.Id)))
+            .GroupBy(x => x.Address, x => x.Site, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        if (sites.Count == 0) return [];
+        IPEndPoint[] listeners;
+        try { listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners(); }
+        catch (Exception ex) when (ex is System.Net.NetworkInformation.NetworkInformationException or PlatformNotSupportedException) { listeners = []; }
+        return [.. await Task.WhenAll(sites.Select(async g =>
+        {
+            var used = $"Used by {string.Join(", ", g.Distinct())}.";
+            if (!FastCgiProbe.TryParseAddress(g.Key, out var host, out var port))
+                return new ReadinessCheck { Id = "php." + g.Key, Category = "Caddy", Title = $"PHP at {g.Key}", Status = CheckStatus.Fail, Summary = "This is not an address and port.", Details = used, Remediation = "Correct the address in the static site (PHP)." };
+            var problem = await FastCgiProbe.CheckAsync(host, port, TimeSpan.FromSeconds(3), ct);
+            var local = host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (IPAddress.TryParse(host, out var ip) && IPAddress.IsLoopback(ip));
+            var open = local && listeners.Any(l => l.Port == port && !IPAddress.IsLoopback(l.Address));
+            return new ReadinessCheck
+            {
+                Id = "php." + g.Key, Category = "Caddy", Title = $"PHP at {g.Key}", Details = used,
+                Status = problem is not null ? CheckStatus.Fail : open ? CheckStatus.Warn : CheckStatus.Pass,
+                Summary = problem is not null ? $"PHP {problem}. Visitors get error 502 for PHP pages."
+                    : open ? $"PHP answers, but port {port} is also open on the network addresses of this server. FastCGI has no password." : "PHP answers.",
+                Remediation = problem is not null ? "Start PHP (php-cgi.exe -b 127.0.0.1:9000, best as a Windows service), or correct the address in the static site. See the documentation: Static sites, PHP."
+                    : open ? $"Start PHP with -b 127.0.0.1:{port}, so that only this server can reach it." : null,
+            };
+        }))];
+    }
+
     private async Task<List<ReadinessCheck>> DnsChecksAsync(Context ctx, CancellationToken ct)
     {
         if (ctx.AcmeDomains.Count == 0)
@@ -1282,7 +1317,7 @@ public sealed partial class ReadinessService(
         throw new KeyNotFoundException($"Unknown readiness check '{checkId}'.");
     }
 
-    private static readonly string[] KnownPrefixes = ["system.", "firewall.", "network.", "domain.", "ports.", "connectivity.", "dns.", "caddy."];
+    private static readonly string[] KnownPrefixes = ["system.", "firewall.", "network.", "domain.", "ports.", "connectivity.", "dns.", "caddy.", "php."];
 
     private static void RequireWindows()
     {

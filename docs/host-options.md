@@ -220,10 +220,68 @@ The section **Idle timeouts and transfer limits** gives a host its own limits, f
 | Minimum upload rate (bytes/s) | empty | An upload that is slower than this on average is aborted. `0` means no minimum for this host. |
 | Minimum download rate (bytes/s) | empty | A response that the client reads slower than this on average is aborted. `0` means no minimum for this host. |
 | Largest write (KiB) | empty | How much Caddy sends to a client in one go. `1` to `16384`. |
+| Largest request body (KiB) | empty | See [Largest request body](#largest-request-body). |
 
 - An empty field uses the value from **Settings › Caddy › Request limits and headers**, which is 60 seconds for the timeouts, no minimum rate and 64 KiB unless you changed it. The field shows that value in grey. See [Caddy settings](caddy-settings.md#idle-timeouts).
 - A value here replaces the global one for this host. It can be lower or higher.
-- The fields need Caddy `v2.11.6` or later. With an older Caddy they are not applied, and saving shows a warning.
+- The fields need Caddy `v2.11.6` or later, except **Largest request body (KiB)**. With an older Caddy they are not applied, and saving shows a warning.
+
+### Largest request body
+
+**Largest request body (KiB)** refuses larger uploads with `413 Request Entity Too Large`, before they reach the backend. `10240` is 10 MB. `0` means no limit for this host. An empty field uses the value from **Settings › Caddy › Request limits and headers**, which is no limit unless you changed it.
+
+### Rewrites and redirects
+
+Rules that change or answer some of the host's requests. Each rule has conditions and an action. **The first rule whose conditions all match is used**, so put special rules above general ones with the arrows. A host can have 100 rules.
+
+| Condition | Matches |
+|---|---|
+| Paths | `/old` exactly, `/old/*` everything below, `*.asp` paths that end like this. One of several must match. Empty: every path. |
+| Path as a regular expression | For example `^/blog/([0-9]+)/(.*)$`. The groups can be used in the action as `{http.regexp.rule.1}`, `{http.regexp.rule.2}` and so on. |
+| Methods | For example only `POST`. |
+| Request headers | One `name = value` per line. `*` alone means any value; `bot*`, `*bot` and `*bot*` match a part. |
+| Query parameters | One `name = value` per line. `*` alone means any value. |
+
+| Action | What happens |
+|---|---|
+| Redirect the visitor | Sends the browser to a URL or to a path of this host. `{http.request.uri}` stands for the requested path and query. |
+| Rewrite inside the server | Changes the address before the request goes on to the locations, the backend, the files or PHP. The visitor does not see it. |
+| Answer directly | Sends a status (`403` when empty) and an optional plain text. |
+
+A rewrite sets a new address, or makes the changes under **Changes to the address**: remove text from the beginning or the end of the path, replace text or a regular expression, and set or remove query parameters.
+
+- `/index.php?page={http.regexp.rule.1}` replaces the path and the query. `/new` keeps the query. `?lang=en` keeps the path.
+- Caddy's regular expressions have no look-ahead or look-behind.
+- The placeholders `{file.…}` and `{env.…}` are refused, because they could show files and variables of the server.
+
+### Error pages
+
+Your own pages instead of Caddy's empty error answers. The first page whose status matches is used; the pages of the host come before the ones for all hosts under **Settings › Caddy › More Caddy options**.
+
+| Field | Description |
+|---|---|
+| Errors | `404`, several such as `502, 503`, or `4xx` and `5xx` for all of them. |
+| Show | Text entered here, a file, or another address (redirect). |
+| Content, Content type | The page. `{http.error.status_code}` stands for the error code. |
+| File | An absolute path. Only this one file is sent, so embed its images and styles. The folder must be one that [may be served](static-sites.md#folders-you-can-use), and only admins can enter a network share. A script file is refused. |
+| Answer with another status | Empty keeps the status of the error. |
+
+The pages are shown for errors that Caddy finds itself: a missing or hidden file, a backend that is down, a request that is too large, and a refusal by an access list or by **Block common exploits**. Turn on **Also for errors the application sends** to replace error answers of the backend or PHP as well. This includes the answers of an API, so leave it off for hosts whose clients read the error text.
+
+If the file or its folder cannot be used on a server, for example on a cluster node, the page is left out there and saving shows a warning.
+
+### Compression options
+
+With **Compression** on, the group **Compression options** on the **Details** tab changes how responses are compressed.
+
+| Field | Default | Description |
+|---|---|---|
+| Formats | both | Zstandard, gzip or both. |
+| gzip level | `5` | `1` is fastest, `9` is smallest. |
+| Zstandard level | default | Fastest, default, better or best. |
+| Smallest response to compress (bytes) | `512` | Smaller responses are sent as they are. |
+| Zstandard checksum | on | Off saves 4 bytes per response. Needs Caddy `v2.11.4` or later. |
+| Content types to compress | text formats | Your list replaces Caddy's list. `application/*` matches all types that start like this. |
 
 ### Custom Caddy routes
 
@@ -232,9 +290,11 @@ The section **Idle timeouts and transfer limits** gives a host its own limits, f
 > [!IMPORTANT]
 > Only admins can add or change custom routes, because they can do anything Caddy can do and skip the manager's own checks. Other roles see them read-only, with secret values such as passwords and tokens shown as `***`.
 
-- The routes run after the access list, **Block common exploits**, the response headers and compression, and before the host's own handler (proxy, redirect, files or fixed response). A route that answers the request ends it.
+- The routes run after the access list, **Block common exploits**, the response headers, compression and the rewrites, and before the host's own handler (proxy, redirect, files or fixed response). A route that answers the request ends it.
 - Invalid routes make Caddy reject the whole configuration. The change is then not saved. See [When Caddy rejects the configuration](#when-caddy-rejects-the-configuration).
 - Since Caddy `v2.11.6`, the `request_body` handler no longer has `read_timeout` and `write_timeout`. Saving routes that set them is refused. Use the host's [idle timeouts](#idle-timeouts), or a `timeouts` handler in the route.
+- Some handlers of Caddy have no field in the console, because they only do something together with other custom routes: `map`, `vars` (set a value that a later route reads) and `invoke` (runs a named route).
+- To serve files first and pass the rest to the host's backend, use a `file_server` with `"pass_thru": true` and a `"root"` in a route.
 - A `reverse_proxy` in the routes may not target the Caddy admin API on this server.
 - Caddy drops client request headers whose names contain an underscore or a dot, so a route that matches such a header never matches. Saving shows a warning, unless the header is listed in **Request headers to keep** under [Settings › Caddy](caddy-settings.md#request-headers-to-keep).
 
@@ -260,12 +320,15 @@ Caddy's JSON reference: https://caddyserver.com/docs/json/apps/http/servers/rout
 For each request to a host, Caddy runs these steps in order:
 
 1. Access log (if on), with its log level rules.
-2. Access list.
+2. Access list, then the largest request body.
 3. Block common exploits.
 4. Response headers and HSTS.
 5. Compression.
-6. Custom Caddy routes.
-7. The host's handler: proxy (locations first), redirect, static files or fixed response.
+6. Rewrites and redirects: the first rule that matches.
+7. Custom Caddy routes.
+8. The host's handler: proxy (locations first), redirect, static files and PHP, or fixed response.
+
+An error at any step ends the request and shows the [error page](#error-pages), if there is one for its status.
 
 On plain HTTP with **Force HTTPS** on, Caddy only sends the redirect to HTTPS.
 

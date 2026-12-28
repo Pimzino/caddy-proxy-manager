@@ -32,6 +32,41 @@ The search box also matches the root folder.
 - For a folder, Caddy serves `index.html` (or `index.txt`) when it exists.
 - With the single-page application fallback on, an existing file or folder is still served as usual. Only paths that do not exist get `/index.html`.
 
+Three groups below the switches are closed until you need them: **PHP** (see [PHP](php.md)), **File options** and **Templates**. **Compression options** under **Performance** are described in [Host options](host-options.md#compression-options).
+
+## File options
+
+| Field | Default | Description |
+|---|---|---|
+| Files shown for a folder | `index.html`, `index.txt` | File names in the order they are tried. |
+| Hidden files | empty | Files and folders that answer `404` and are not listed. A name or pattern such as `*.bak` applies everywhere; a path such as `/private` starts at the root folder. Upper and lower case do not matter. |
+| Use compressed copies | none | Sends `app.js.br`, `app.js.zst` or `app.js.gz` instead of `app.js` when that file exists and the browser supports it. |
+| Correct the slash at the end of addresses | on | Redirects `/folder` to `/folder/` and `/file/` to `/file`. |
+| Status of every file | `200` | For example `503` for a maintenance site. |
+| Files with ETags | empty | Extension of files that contain the ETag, in quotes, of the file they are named after: `app.js.etag` for `app.js`. |
+
+With **Directory browsing** on, the group also has:
+
+| Field | Default | Description |
+|---|---|---|
+| Sort listings by | name | Name, name with folders first, size or date. Visitors can still change the order. |
+| Largest, newest or last first | off | Reverses the order. |
+| Most entries in a listing | `10000` | The rest is left out. |
+| Show where links point to | off | Shows the target of symbolic links. |
+| Listing page of your own | empty | Path of a Go HTML template that replaces Caddy's listing page. Its folder must be one that [may be served](#folders-you-can-use). |
+
+## Templates
+
+With **Execute templates** on, Caddy executes Go templates in the text files of the site before it sends them, for example `{{include "/header.html"}}` or `{{now | date "2006"}}`. See https://caddyserver.com/docs/caddyfile/directives/templates for the functions.
+
+| Field | Default | Description |
+|---|---|---|
+| Content types | `text/html`, `text/plain`, `text/markdown` | Files of these types are executed. |
+| Opening delimiter, Closing delimiter | `{{`, `}}` | Change both when the files use `{{ }}` for something else, such as Vue. |
+
+> [!WARNING]
+> A template can read every file in the root folder and the environment variables of the Caddy service. Turn templates on only for folders whose authors you trust. They cannot be combined with PHP, because text that a visitor enters could then be executed.
+
 ## Plain-text listings
 
 A client that sends `Accept: text/plain`, such as a script, gets the listing as text instead of HTML: one line per entry with the name, the size and the time it was changed, separated by tabs. For example:
@@ -83,10 +118,13 @@ Caddy never serves some files, whether or not directory browsing is on:
 - `web.config` gets `404`;
 - dotfiles are left out of directory listings.
 
+Hide more files with **Hidden files** under [File options](#file-options). Scripts have their own rules: see [PHP](php.md#script-files-stay-private).
+
 The `/.well-known/` folder is served, so files such as `security.txt` work. Dotfiles and `web.config` inside it are still hidden, and it is never listed.
 
 ## Related
 
+- [PHP](php.md)
 - [Host options](host-options.md)
 - [Proxy hosts](proxy-hosts.md)
 - [Security](security.md)

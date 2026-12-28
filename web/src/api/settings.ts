@@ -29,6 +29,8 @@ export function caddySettingsInput(s: CaddySettings): CaddySettingsInput {
   return {
     ...rest,
     publicHttpsPort: rest.publicHttpsPort ?? null,
+    maxRequestBodyKb: rest.maxRequestBodyKb ?? null,
+    errorPages: rest.errorPages ?? [],
     maxRequestHeaderKb: rest.maxRequestHeaderKb ?? null,
     readIdleTimeoutSeconds: rest.readIdleTimeoutSeconds ?? null,
     writeIdleTimeoutSeconds: rest.writeIdleTimeoutSeconds ?? null,

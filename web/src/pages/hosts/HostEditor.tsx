@@ -43,6 +43,7 @@ import {
   validateHost,
   type HostTab,
 } from './hostModel';
+import { CompressionGroup, ErrorPagesGroup, FileOptionsGroup, PhpGroup, TemplatesGroup, UrlRulesGroup } from './WebsiteOptionsEditor';
 import { UpstreamList } from './UpstreamList';
 import { HealthCheckDetails, PassiveCheckOptions, PolicyFields, RetryOptions, UpstreamOptionsEditor } from './UpstreamOptionsEditor';
 
@@ -267,6 +268,7 @@ function HostEditorInner({ onClose, kind, host, initial, readOnly }: HostEditorP
                 globalReadRate={caddySettings.data?.readMinRateBytes ?? 0}
                 globalWriteRate={caddySettings.data?.writeMinRateBytes ?? 0}
                 globalWriteChunk={caddySettings.data?.maxWriteChunkKb ?? 64}
+                globalBody={caddySettings.data?.maxRequestBodyKb}
               />
             </TabPanel>
           </fieldset>
@@ -550,6 +552,10 @@ function DetailsTab({
             checked={form.spaFallback}
             onChange={(v) => set('spaFallback', v)}
           />
+          {errors.spaFallback && <p className="text-xs text-danger">{errors.spaFallback}</p>}
+          <PhpGroup form={form} set={set} errors={errors} />
+          <FileOptionsGroup form={form} set={set} errors={errors} />
+          <TemplatesGroup form={form} set={set} errors={errors} />
         </Section>
       )}
 
@@ -587,6 +593,7 @@ function DetailsTab({
             checked={form.compression}
             onChange={(v) => set('compression', v)}
           />
+          {form.compression && <CompressionGroup form={form} set={set} errors={errors} />}
         </Section>
       )}
     </div>
@@ -1182,6 +1189,7 @@ function AdvancedTab({
   globalReadRate,
   globalWriteRate,
   globalWriteChunk,
+  globalBody,
 }: {
   form: SiteHostFields;
   set: Setter;
@@ -1193,6 +1201,7 @@ function AdvancedTab({
   globalReadRate: number;
   globalWriteRate: number;
   globalWriteChunk: number;
+  globalBody?: number | null;
   /** Not an administrator: raw routes are shown read-only. */
   locked: boolean;
   /** Duplicating a host with custom routes as a non-admin: the routes are not copied. */
@@ -1242,7 +1251,7 @@ function AdvancedTab({
       </Section>
       <Section
         title="Idle timeouts and transfer limits"
-        description="For this host only. Empty fields use the values from Settings › Caddy. Needs Caddy v2.11.6 or later."
+        description="For this host only. Empty fields use the values from Settings › Caddy. All but the request body need Caddy v2.11.6 or later."
       >
         <div className="grid items-start gap-4 sm:grid-cols-2">
           <Field
@@ -1308,7 +1317,23 @@ function AdvancedTab({
               onValueChange={(v) => set('maxWriteChunkKb', Number.isNaN(v) ? null : v)}
             />
           </Field>
+          <Field
+            label="Largest request body (KiB)"
+            error={errors.maxRequestBodyKb}
+            hint="Larger uploads are refused (413). 10240 is 10 MB. 0: no limit for this host."
+          >
+            <NumberInput
+              min={0}
+              placeholder={globalBody ? String(globalBody) : 'No limit'}
+              value={form.maxRequestBodyKb}
+              onValueChange={(v) => set('maxRequestBodyKb', Number.isNaN(v) ? null : v)}
+            />
+          </Field>
         </div>
+      </Section>
+      <Section title="Addresses and error pages">
+        <UrlRulesGroup form={form} set={set} errors={errors} />
+        <ErrorPagesGroup form={form} set={set} errors={errors} />
       </Section>
       <Section
         title="Custom Caddy routes"

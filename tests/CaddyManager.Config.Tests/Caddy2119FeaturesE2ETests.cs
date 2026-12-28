@@ -115,7 +115,7 @@ public sealed class Caddy2119FeaturesE2ETests
         var draft = raw["drafts"]!.Deserialize<List<SiteHost>>(JsonDefaults.Api)!.Single();
         Assert.True(draft.Browse);
         Assert.Equal("2006-01-02 15:04", draft.BrowsePlainTimeFormat);
-        Assert.Contains(raw["warnings"]!.AsArray(), w => w!.GetValue<string>().Contains("'file_limit'"));
+        Assert.Equal(500, draft.Files?.BrowseLimit);
 
         E2EArtifacts.Write("browse-plain-time-format.json", report);
     }

@@ -74,6 +74,10 @@ internal static class EndpointSecurity
         if (!isAdmin && SrvUpstreams(host).Except(existing is null ? [] : SrvUpstreams(existing)).Any())
             return Forbidden("Only administrators can add or change upstreams from SRV records, because the records can point to any port, including Caddy's admin API on this server.");
 
+        // These decide which file PHP runs, and with which settings (PHP_VALUE, SCRIPT_FILENAME, ...).
+        if (!isAdmin && host.Php is { } php && (!SameMap(php.Env, existing?.Php?.Env) || !string.Equals(php.RootPath, existing?.Php?.RootPath, StringComparison.Ordinal)))
+            return Forbidden("Only administrators can change the PHP variables and the folder as PHP sees it.");
+
         var v = new Validator();
         var paths = http.RequestServices.GetRequiredService<AppPaths>();
         if (host.Kind == HostKind.Static)
@@ -85,10 +89,20 @@ internal static class EndpointSecurity
             if (problem is { Status: 403 }) return Forbidden(problem.Message);
             if (problem is not null) v.Add(fieldPrefix + "rootPath", problem.Message);
         }
+        var known = existing is null ? [] : WebsiteValidation.PublishedFiles(existing.ErrorPages, existing.Files).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (field, path) in WebsiteValidation.PublishedFiles(host.ErrorPages, host.Files))
+        {
+            var problem = PathGuard.CheckStaticRoot(WebsiteValidation.FolderOf(path), paths, CertificateStore(http), isAdmin || known.Contains(path), SharedStorage(http));
+            if (problem is { Status: 403 }) return Forbidden("Only administrators can use files on a network share (UNC path).");
+            if (problem is not null) v.Add(fieldPrefix + field, problem.Message);
+        }
         foreach (var (field, message) in TargetProblems(host, Guard(store, includeUi: !isAdmin)))
             v.Add(fieldPrefix + field, message);
         return v.IsValid ? null : v.ToResult();
     }
+
+    private static bool SameMap(Dictionary<string, string> a, Dictionary<string, string>? b) =>
+        a.Count == (b?.Count ?? 0) && a.All(x => b!.TryGetValue(x.Key, out var y) && y == x.Value);
 
     /// <summary>Upstream / location / advanced-route targets that point at protected endpoints on this server.</summary>
     public static IEnumerable<(string Field, string Message)> TargetProblems(SiteHost host, LocalEndpointGuard guard)
@@ -115,6 +129,8 @@ internal static class EndpointSecurity
                     yield return (field + ".forwardProxyUrl", pm);
             }
         }
+        foreach (var address in host.Php?.Addresses ?? [])
+            if (FastCgiProbe.TryParseAddress(address, out var phpHost, out var phpPort) && guard.Check(phpHost, phpPort) is { } phpProblem) yield return ("php.addresses", phpProblem);
         foreach (var m in guard.CheckRoutesJson(host.AdvancedRoutesJson))
             yield return ("advancedRoutesJson", m);
     }

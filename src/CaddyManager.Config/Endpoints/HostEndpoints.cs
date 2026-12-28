@@ -68,13 +68,14 @@ internal static class HostEndpoints
 
             var col = store.Col<SiteHost>();
             var isAdmin = await EndpointSecurity.IsAdminAsync(http);
+            var php = await PhpWarningsAsync(body);
             return await ConfigTransaction.RunAsync(http, $"Host created: {Name(body)}",
                 persist: () => col.Insert(body),
                 rollback: () => col.Delete(body.Id),
                 onSuccess: apply =>
                 {
                     ConfigTransaction.Audit(http, "created", "host", body.Id, Name(body), body.Kind.ToString().ToLowerInvariant());
-                    return Results.Ok(new { item = isAdmin ? body : EndpointSecurity.ForViewer(body), apply });
+                    return Results.Ok(new { item = isAdmin ? body : EndpointSecurity.ForViewer(body), apply = apply.WithWarnings(php) });
                 });
         }).RequireAuthorization(Policies.Operator).RejectOnManagedNode();
 
@@ -93,13 +94,14 @@ internal static class HostEndpoints
             ModelValidation.ProtectSecrets(body, existing, http.RequestServices.GetService<ISecretProtector>());
 
             var isAdmin = await EndpointSecurity.IsAdminAsync(http);
+            var php = await PhpWarningsAsync(body);
             return await ConfigTransaction.RunAsync(http, $"Host updated: {Name(body)}",
                 persist: () => col.Update(body),
                 rollback: () => col.Upsert(existing),
                 onSuccess: apply =>
                 {
                     ConfigTransaction.Audit(http, "updated", "host", id, Name(body));
-                    return Results.Ok(new { item = isAdmin ? body : EndpointSecurity.ForViewer(body), apply });
+                    return Results.Ok(new { item = isAdmin ? body : EndpointSecurity.ForViewer(body), apply = apply.WithWarnings(php) });
                 });
         }).RequireAuthorization(Policies.Operator).RejectOnManagedNode();
 
@@ -124,6 +126,19 @@ internal static class HostEndpoints
             .RequireAuthorization(Policies.Operator).RejectOnManagedNode();
     }
 
+    /// <summary>
+    /// Whether PHP answers, asked when the host is saved: Caddy only finds out when a visitor opens a page (502). The host is
+    /// saved either way, so that PHP can be started later.
+    /// </summary>
+    private static async Task<List<string>> PhpWarningsAsync(SiteHost h)
+    {
+        if (h is not { Enabled: true, Kind: HostKind.Static, Php: { Enabled: true } php }) return [];
+        var results = await Task.WhenAll(php.Addresses.Select(async a =>
+            FastCgiProbe.TryParseAddress(a, out var host, out var port) && await FastCgiProbe.CheckAsync(host, port, TimeSpan.FromSeconds(3)) is { } problem
+                ? $"PHP at {a} {problem}. Until it answers, visitors get error 502 for PHP pages." : null));
+        return results.OfType<string>().ToList();
+    }
+
     private static string Name(SiteHost h) => h.Domains.FirstOrDefault() ?? h.Id;
 
     private static async Task<IResult> SetEnabled(string id, bool enabled, IStore store, HttpContext http)
@@ -140,16 +155,20 @@ internal static class HostEndpoints
         if (enabled && updated.Kind == HostKind.Static &&
             PathGuard.CheckStaticRoot(updated.RootPath, http.RequestServices.GetRequiredService<AppPaths>(), EndpointSecurity.CertificateStore(http), isAdmin: true, EndpointSecurity.SharedStorage(http)) is { } rootProblem)
             return ApiResults.BadRequest($"The host cannot be enabled: {rootProblem.Message}");
+        foreach (var (_, path) in WebsiteValidation.PublishedFiles(updated.ErrorPages, updated.Files))
+            if (enabled && PathGuard.CheckStaticRoot(WebsiteValidation.FolderOf(path), http.RequestServices.GetRequiredService<AppPaths>(), EndpointSecurity.CertificateStore(http), isAdmin: true, EndpointSecurity.SharedStorage(http)) is { } fileProblem)
+                return ApiResults.BadRequest($"The host cannot be enabled: {fileProblem.Message}");
 
         var verb = enabled ? "enabled" : "disabled";
         var isAdmin = await EndpointSecurity.IsAdminAsync(http);
+        var php = await PhpWarningsAsync(updated);
         return await ConfigTransaction.RunAsync(http, $"Host {verb}: {Name(updated)}",
             persist: () => col.Update(updated),
             rollback: () => col.Upsert(existing),
             onSuccess: apply =>
             {
                 ConfigTransaction.Audit(http, verb, "host", id, Name(updated));
-                return Results.Ok(new { item = isAdmin ? updated : EndpointSecurity.ForViewer(updated), apply });
+                return Results.Ok(new { item = isAdmin ? updated : EndpointSecurity.ForViewer(updated), apply = apply.WithWarnings(php) });
             });
     }
 }

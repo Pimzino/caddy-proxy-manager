@@ -52,6 +52,7 @@ The search box also matches the target URL.
 ## Things to know
 
 - A redirect host has no **Performance** section.
+- To redirect only some paths of a host that also serves something else, use a rule under [Rewrites and redirects](host-options.md#rewrites-and-redirects) of that host.
 - **Force HTTPS** on the **TLS** tab still applies. A plain `http://` request is first sent to `https://` on the same name, then to the target.
 - The **Access** tab works on redirects too. An access list or **Block common exploits** is checked before the redirect is sent.
 - Only **Response headers** are available on the **Headers** tab.

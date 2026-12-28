@@ -117,6 +117,11 @@ public sealed class CaddySettings : ISettingsDocument
     /// </summary>
     public string? ProxyStatusName { get; set; }
 
+    /// <summary>Largest request body in KiB for hosts without a value of their own (request_body max_size); null = no limit.</summary>
+    public int? MaxRequestBodyKb { get; set; }
+    /// <summary>Pages shown instead of errors on every host (after the host's own pages) and for unknown host names.</summary>
+    public List<ErrorPage> ErrorPages { get; set; } = new();
+
     // Per-host access logs
     /// <summary>Also start a new access log file every this many days (writer roll_interval, Caddy v2.11.0+). null = by size only.</summary>
     public int? AccessLogRollDays { get; set; }

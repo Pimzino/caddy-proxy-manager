@@ -1,12 +1,12 @@
 # More Caddy options
 
-**Settings › Caddy › More Caddy options** has optional settings that most servers do not need: TLS versions, certificate details, the internal CA, connection timeouts, metrics, log privacy, a log server and tracing. Every role can read them; only the **Admin** role can change them.
+**Settings › Caddy › More Caddy options** has optional settings that most servers do not need: TLS versions, certificate details, the internal CA, connection timeouts, metrics, log privacy, a log server, tracing and error pages. Every role can read them; only the **Admin** role can change them.
 
-![The More Caddy options section of Settings › Caddy with six groups; the TLS group is open](images/caddy-settings-options.webp)
+![The More Caddy options section of Settings › Caddy with seven groups; the TLS group is open](images/caddy-settings-options.webp)
 
 ## How the options work
 
-- The options are in six groups. A group shows how many of its options are set, for example **2 set**.
+- The options are in seven groups. A group shows how many of its options are set, for example **2 set**.
 - An empty field keeps Caddy's default. The grey text in a field shows that default.
 - They apply in Managed mode to all hosts. A host can have its own [TLS options](#tls-options-of-one-host).
 - In a cluster, they are replicated from the primary to every node.
@@ -197,6 +197,10 @@ Caddy can send one span per request to an OpenTelemetry collector and pass the t
 - Caddy reads the collector settings from environment variables of its Windows service. The manager sets them and **restarts Caddy** when they change: expect a few seconds without service.
 - The collector headers are stored encrypted by the manager. In the Windows service they are readable for local users of this server, like the password of an outbound proxy.
 - With an outbound proxy for Caddy, add the collector to **Bypass the proxy for (NO_PROXY)**. See [Updates](updates.md#outbound-proxy).
+
+## Error pages
+
+Pages for every host instead of Caddy's empty error answers, for example one maintenance page for `5xx`. The fields are the same as for one host: see [Host options](host-options.md#error-pages). A host's own pages come first. A page for `404` is also shown for unknown host names, unless **Settings › Caddy › Unknown hosts** does something else with them.
 
 ## Related
 

@@ -14,7 +14,8 @@ public sealed record CaddyfileImportResult(List<SiteHost> Drafts, List<string> U
 /// Maps the JSON of an adapted Caddyfile (caddy adapt / admin /adapt) to SiteHost drafts: site blocks with
 /// reverse_proxy (upstreams, load balancing, active health checks, header_up incl. Host, transport tls /
 /// tls_insecure_skip_verify, NTLM transport), handle_path/handle + reverse_proxy (→ locations), redir, file_server
-/// (root, browse, try_files SPA fallback), respond, encode, header, log, tls internal. Anything else is preserved
+/// (options, browse, try_files SPA fallback), php_fastcgi, templates, respond, redir / rewrite / uri with matchers, encode,
+/// request_body, handle_errors, header, log, tls internal. Anything else is preserved
 /// verbatim in the draft's advanced routes (and listed in <c>Unmapped</c>) with a warning; basic_auth is preserved
 /// that way too so imported sites stay protected.
 /// </summary>
@@ -78,7 +79,7 @@ public static partial class CaddyfileImporter
             var odd = ports.Where(p => p != httpPort && p != httpsPort).ToList();
             foreach (var key in server.Select(p => p.Key))
             {
-                if (key is "listen" or "routes" or "tls_connection_policies" or "logs" or "automatic_https") continue;
+                if (key is "listen" or "routes" or "tls_connection_policies" or "logs" or "automatic_https" or "errors") continue;
                 ctx.Warn(ServerSettings.TryGetValue(key, out var setting)
                     ? $"Server option '{key}' ({name}: {Compact(server[key])}) is not imported; it is one setting for all hosts: Settings > Caddy > {setting}."
                     : $"Server option '{key}' ({name}) is not imported; global server options can be set under Settings > Caddy > Server options JSON.");
@@ -111,6 +112,7 @@ public static partial class CaddyfileImporter
                 }
                 var draft = ImportSite(domains, route, isHttp, IsLogged(server, domains), tls, sni, ctx);
                 if (!isHttp) ImportTlsOptions(draft, server, tls, ctx);
+                ImportErrorPages(draft, server, ctx);
                 ctx.Drafts.Add(draft);
             }
         }
@@ -187,10 +189,13 @@ public static partial class CaddyfileImporter
         IEnumerable<JsonNode?> inner = route["handle"] is JsonArray h && h.Count == 1 && h[0] is JsonObject only && Str(only["handler"]) == "subroute"
             ? (only["routes"] as JsonArray ?? [])
             : [new JsonObject { ["handle"] = route["handle"]?.DeepClone() }];
-        foreach (var r in Flatten(inner))
+        var routes = Flatten(inner).ToList();
+        for (var i = 0; i < routes.Count; i++)
         {
-            if (r["match"] is null) ImportUnmatched(r, site, ctx);
-            else if (!TryMatchedRoute(r, site, ctx)) site.Preserve(r, ctx, "a route with a request matcher (" + string.Join(", ", HandlerNames(r).Distinct()) + ")");
+            var r = routes[i];
+            if (TryPhp(routes, i, site)) i += 2;
+            else if (r["match"] is null) ImportUnmatched(r, site, ctx);
+            else if (!TryMatchedRoute(r, site, ctx) && !TryRule(r, site)) site.Preserve(r, ctx, "a route with a request matcher (" + string.Join(", ", HandlerNames(r).Distinct()) + ")");
         }
 
         // Kind and its fields
@@ -238,6 +243,14 @@ public static partial class CaddyfileImporter
         else if (site.Locations.Count > 0)
         {
             foreach (var (_, original) in site.Locations) site.Preserve(original, ctx, "a path-specific proxy on a non-proxy site");
+        }
+
+        if (d.Kind != HostKind.Static)
+        {
+            // PHP and templates are options of static sites.
+            foreach (var original in site.PhpRoutes) site.Preserve(original, ctx, "php_fastcgi without file_server");
+            if (site.TemplatesRoute is { } templates) site.Preserve(templates, ctx, "templates without file_server");
+            (d.Php, d.Templates) = (null, null);
         }
 
         // TLS
@@ -297,7 +310,8 @@ public static partial class CaddyfileImporter
         foreach (var hn in handlers)
         {
             if (hn is not JsonObject h) continue;
-            if (!TryHandler(h, site, ctx)) rest.Add(h.DeepClone());
+            if (!TryHandler(h, site, ctx) && !(rest.Count == 0 && Str(h["handler"]) == "rewrite" && TryRule(new JsonObject { ["group"] = route["group"]?.DeepClone(), ["handle"] = new JsonArray(h.DeepClone()) }, site)))
+                rest.Add(h.DeepClone());
         }
         if (rest.Count > 0)
         {
@@ -325,8 +339,12 @@ public static partial class CaddyfileImporter
                 d.AccessLogFields.Add(field);
                 return true;
             case "encode":
-                d.Compression = true;
+                ImportEncode(h, site, ctx);
                 return true;
+            case "request_body":
+                return TryBodyLimit(h, site, ctx);
+            case "templates":
+                return TryTemplates(h, site);
             case "headers" when h.All(p => p.Key is "handler" or "response") && h["response"] is JsonObject resp &&
                                 resp.All(p => p.Key is "set" or "add" or "delete" or "deferred"):
                 d.ResponseHeaders.AddRange(HeaderOps(resp));
@@ -350,15 +368,7 @@ public static partial class CaddyfileImporter
             case "file_server" when site.Main is null:
                 d.Kind = HostKind.Static;
                 site.FileServerRoot = Str(h["root"]);
-                d.Browse = h["browse"] is JsonObject;
-                if (h["browse"] is JsonObject browse)
-                {
-                    d.BrowsePlainTimeFormat = Str(browse["plain_time_format"]);
-                    foreach (var key in browse.Select(p => p.Key).Where(k => k is not "plain_time_format"))
-                        ctx.Warn($"'{site.Label}': file_server browse option '{key}' is not supported and was ignored.");
-                }
-                foreach (var key in h.Select(p => p.Key).Where(k => k is not ("handler" or "root" or "browse" or "hide")))
-                    ctx.Warn($"'{site.Label}': file_server option '{key}' is not supported and was ignored.");
+                ImportFileServer(h, site, ctx);
                 site.Main = "file_server";
                 return true;
             case "static_response" when site.Main is null && h["abort"] is null:
@@ -868,6 +878,11 @@ public static partial class CaddyfileImporter
         public string? StaticRoot { get; set; }
         public string? FileServerRoot { get; set; }
         public bool Spa { get; set; }
+        public List<JsonObject> PhpRoutes { get; } = new();
+        public JsonObject? TemplatesRoute { get; set; }
+        /// <summary>A rewrite rule was mapped; its route group.</summary>
+        public bool Rewrote { get; set; }
+        public string? RewriteGroup { get; set; }
         public List<(ProxyLocation Location, JsonObject Original)> Locations { get; } = new();
         public List<JsonObject> Advanced { get; } = new();
 

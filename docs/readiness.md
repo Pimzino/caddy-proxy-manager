@@ -63,6 +63,7 @@ A wrong clock breaks TLS and ACME. The remediation shows the `w32tm` commands to
 | Caddy Windows service | The `Caddy` service exists with Automatic start, LocalSystem, the expected program path and environment, and restart-on-failure recovery | Fail when not registered; Warning when its configuration differs | Yes: registers or repairs the service |
 | Caddy running | Caddy is running | Fail | Yes, when Caddy is installed: starts Caddy |
 | Caddy admin API | The admin API listens on loopback and answers | Fail when it listens on a non-loopback address; Warning when Caddy runs but the API does not answer; Skipped when Caddy is stopped | No |
+| PHP at … | One check for each PHP address of the enabled [static sites with PHP](php.md): PHP answers, and only this server can reach its port | Fail when it does not answer; Warning when the port is also open on the network | No |
 | Who can reach the Caddy admin API | Always Info | Explains that the admin API has no authentication and any local process can use it | No |
 
 See [Caddy service](caddy-service.md) and [Security](security.md).
