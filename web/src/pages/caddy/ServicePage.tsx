@@ -649,7 +649,7 @@ function UpstreamsCard() {
   if (ups.isError || (ups.data && ups.data.length === 0)) {
     return (
       <Card className="mt-4">
-        <CardHeader title="Upstream health" description="Live state of reverse-proxy backends reported by Caddy. Health is known only where a check measures it: the host’s active health check, or passive checks on hosts with several upstreams." />
+        <CardHeader title="Upstream health" description="Live state of reverse-proxy backends reported by Caddy. Health is known only where a check measures it: the host’s active or passive health check." />
         <EmptyState
           title={ups.isError ? 'Upstream data unavailable' : 'No upstreams reported'}
           description={ups.isError ? 'Caddy’s admin API is not reachable.' : 'Caddy reports upstreams once proxy hosts receive traffic.'}
@@ -659,7 +659,7 @@ function UpstreamsCard() {
   }
   return (
     <Card className="mt-4">
-      <CardHeader title="Upstream health" description="Live state of reverse-proxy backends reported by Caddy. Health is known only where a check measures it: the host’s active health check, or passive checks on hosts with several upstreams." />
+      <CardHeader title="Upstream health" description="Live state of reverse-proxy backends reported by Caddy. Health is known only where a check measures it: the host’s active or passive health check." />
       {ups.isPending ? (
         <LoadingBlock />
       ) : (

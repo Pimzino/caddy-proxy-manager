@@ -93,7 +93,7 @@ The **Alert rule** column names the switch in **Administration › Notifications
 
 | Event | Severity | When it is raised | When it recovers | Alert rule |
 |---|---|---|---|---|
-| Upstream `<address>` is unhealthy | Warning | Caddy's health check marks the backend unhealthy. Only backends with an active health check (or passive health checks added in advanced routes) are tracked. | **Upstream … is healthy again**, or **Upstream … is no longer monitored** when its health check or host was removed. | Upstream unhealthy |
+| Upstream `<address>` is unhealthy | Warning | Caddy's health check marks the backend unhealthy. Only backends with an active or passive health check are tracked. | **Upstream … is healthy again**, or **Upstream … is no longer monitored** when its health check or host was removed. | Upstream unhealthy |
 
 ### Certificates
 

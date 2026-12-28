@@ -217,6 +217,21 @@ public sealed class LocalEndpointGuard
             }
         }
         if (rp["dynamic_upstreams"] is JsonNode dyn) CheckDynamic(dyn, problems);
+        // Health check requests have a method and body of their own, and a forward proxy receives every request.
+        if (rp["health_checks"]?["active"] is JsonObject active)
+        {
+            Add(problems, CheckDial(Text(active["upstream"])));
+            if (active["port"] is JsonValue p && p.GetValueKind() == JsonValueKind.Number && p.TryGetValue<int>(out var port) && rp["upstreams"] is JsonArray targets)
+                foreach (var dial in targets.OfType<JsonObject>().Select(u => Text(u["dial"])).OfType<string>())
+                {
+                    var colon = LastColonOutsidePlaceholder(dial);
+                    if (colon >= 0) Add(problems, CheckDial(dial[..colon] + ":" + port));
+                }
+        }
+        foreach (var url in new[] { Text(rp["transport"]?["forward_proxy_url"]), Text((rp["transport"]?["network_proxy"] as JsonObject)?["url"]) })
+            if (Uri.TryCreate(url, UriKind.Absolute, out var proxy) && proxy.Port > 0) Add(problems, CheckDial($"{proxy.Host}:{proxy.Port}"));
+
+        static string? Text(JsonNode? n) => n is JsonValue t && t.GetValueKind() == JsonValueKind.String ? t.GetValue<string>() : null;
     }
 
     private void CheckDynamic(JsonNode node, List<string> problems)

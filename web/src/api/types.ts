@@ -8,7 +8,7 @@ export type IsoDate = string;
 
 export type HostKind = 'proxy' | 'redirect' | 'static' | 'response';
 export type TlsMode = 'none' | 'acme' | 'internal' | 'custom';
-export type LoadBalancingPolicy = 'roundRobin' | 'random' | 'leastConn' | 'ipHash' | 'first' | 'cookie' | 'uriHash';
+export type LoadBalancingPolicy = 'roundRobin' | 'random' | 'leastConn' | 'ipHash' | 'first' | 'cookie' | 'uriHash' | 'randomChoose' | 'weightedRoundRobin' | 'header' | 'query';
 export type UpstreamScheme = 'http' | 'https';
 export type HeaderAction = 'set' | 'add' | 'delete';
 export type StreamProtocol = 'tcp' | 'udp';
@@ -46,6 +46,8 @@ export interface Upstream {
   scheme: UpstreamScheme;
   host: string;
   port: number;
+  /** Share of the requests with loadBalancing = weightedRoundRobin; null/absent = 1, 0 = none. */
+  weight?: number | null;
 }
 
 export interface HeaderOp {
@@ -61,6 +63,95 @@ export interface HealthCheck {
   timeoutSeconds: number;
   /** Expected status code, 0 = any 2xx. */
   expectStatus: number;
+  method?: string | null;
+  /** Port of the check instead of the upstream's. */
+  port?: number | null;
+  headers?: HeaderOp[];
+  body?: string | null;
+  /** Regular expression (RE2) for the response body. */
+  expectBody?: string | null;
+  maxSizeKb?: number | null;
+  followRedirects?: boolean;
+  passes?: number | null;
+  fails?: number | null;
+}
+
+/** Load balancing details of a host; null/absent members = Caddy's defaults. */
+export interface ProxyBalancing {
+  randomChoose?: number | null;
+  /** Header or query parameter name for loadBalancing = header / query. */
+  hashKey?: string | null;
+  cookieName?: string | null;
+  cookieMaxAgeSeconds?: number | null;
+  fallback?: LoadBalancingPolicy | null;
+  retries?: number | null;
+  /** null/absent = 5 s with several upstreams. */
+  tryDurationSeconds?: number | null;
+  tryIntervalMs?: number | null;
+  retryMethods: string[];
+  /** Caddy v2.11.3+. */
+  retryStatuses: number[];
+}
+
+export interface PassiveHealthCheck {
+  enabled: boolean;
+  failDurationSeconds: number;
+  maxFails: number;
+  unhealthyStatus: number[];
+  unhealthyLatencyMs?: number | null;
+  maxRequests?: number | null;
+}
+
+export interface DynamicUpstreams {
+  kind: 'a' | 'srv';
+  scheme: UpstreamScheme;
+  name: string;
+  /** kind = a only. */
+  port: number;
+  refreshSeconds?: number | null;
+  /** kind = srv only. */
+  gracePeriodSeconds?: number | null;
+  ipVersion: 'any' | 'v4' | 'v6';
+}
+
+/** How Caddy connects to one set of upstreams (a host's or a location's); null/absent members = Caddy's defaults. */
+export interface UpstreamOptions {
+  dynamic?: DynamicUpstreams | null;
+  httpVersion: 'auto' | 'http1' | 'h2c' | 'http3';
+  dialTimeoutSeconds?: number | null;
+  responseHeaderTimeoutSeconds?: number | null;
+  readTimeoutSeconds?: number | null;
+  writeTimeoutSeconds?: number | null;
+  disableKeepAlive: boolean;
+  keepAliveIdleSeconds?: number | null;
+  maxIdleConnsPerHost?: number | null;
+  maxConnsPerHost?: number | null;
+  maxResponseHeaderKb?: number | null;
+  disableCompression: boolean;
+  proxyProtocol: 'none' | 'v1' | 'v2';
+  localAddress?: string | null;
+  resolvers: string[];
+  trustedCaPem?: string | null;
+  clientCertificateId?: string | null;
+  serverName?: string | null;
+  tlsHandshakeTimeoutSeconds?: number | null;
+  renegotiation: 'never' | 'once' | 'freely';
+  forwardProxy: 'environment' | 'none' | 'url';
+  /** Never contains a password. */
+  forwardProxyUrl?: string | null;
+  /** Input only: absent/null keeps the stored one (same URL), "" removes it. */
+  forwardProxyPassword?: string | null;
+  hasForwardProxyPassword?: boolean;
+  /** -1 = at once. */
+  flushIntervalMs?: number | null;
+  requestBuffersKb?: number | null;
+  responseBuffersKb?: number | null;
+  streamTimeoutSeconds?: number | null;
+  streamCloseDelaySeconds?: number | null;
+  /** Caddy v2.11.3+. */
+  streamBufferKb?: number | null;
+  rewriteMethod?: string | null;
+  rewriteUri?: string | null;
 }
 
 export interface ProxyLocation {
@@ -71,6 +162,8 @@ export interface ProxyLocation {
   upstreams: Upstream[];
   stripPrefix: boolean;
   upstreamTlsInsecure: boolean;
+  /** This location's own; the host's do not apply to it. */
+  upstreamOptions?: UpstreamOptions | null;
 }
 
 /** Severity of an access log entry. "debug" entries are left out of the host's access log. */
@@ -115,7 +208,10 @@ export interface SiteHostFields {
 
   upstreams: Upstream[];
   loadBalancing: LoadBalancingPolicy;
+  balancing?: ProxyBalancing | null;
   healthCheck: HealthCheck;
+  passiveHealthCheck?: PassiveHealthCheck | null;
+  upstreamOptions?: UpstreamOptions | null;
   upstreamTlsInsecure: boolean;
   /** Upstream uses Windows Integrated Authentication (NTLM/Negotiate); needs plugin github.com/caddyserver/ntlm-transport. */
   upstreamNtlm: boolean;

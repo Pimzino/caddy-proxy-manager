@@ -70,6 +70,10 @@ internal static class EndpointSecurity
         if (!isAdmin && AdvancedRoutesChanged(host.AdvancedRoutesJson, existing?.AdvancedRoutesJson))
             return Forbidden("Only administrators can add or change advanced routes (raw Caddy JSON), because they bypass the manager's safety checks.");
 
+        // SRV records name their own ports, so they could lead to the Caddy admin API, which no check here can foresee.
+        if (!isAdmin && SrvUpstreams(host).Except(existing is null ? [] : SrvUpstreams(existing)).Any())
+            return Forbidden("Only administrators can add or change upstreams from SRV records, because the records can point to any port, including Caddy's admin API on this server.");
+
         var v = new Validator();
         var paths = http.RequestServices.GetRequiredService<AppPaths>();
         if (host.Kind == HostKind.Static)
@@ -98,9 +102,25 @@ internal static class EndpointSecurity
                     if (guard.Check(host.Locations[l].Upstreams[i].Host, host.Locations[l].Upstreams[i].Port) is { } m)
                         yield return ($"locations[{l}].upstreams[{i}].host", m);
         }
+        if (host.Kind == HostKind.Proxy)
+        {
+            if (host.HealthCheck is { Enabled: true, Port: int port })
+                foreach (var u in host.Upstreams)
+                    if (guard.Check(u.Host, port) is { } m) yield return ("healthCheck.port", m);
+            foreach (var (field, o) in host.Locations.Select((l, i) => ($"locations[{i}].upstreamOptions", l.UpstreamOptions)).Prepend(("upstreamOptions", host.UpstreamOptions)))
+            {
+                if (o?.Dynamic is { Kind: DynamicUpstreamKind.A } d && guard.Check(d.Name, d.Port) is { } dm) yield return (field + ".dynamic.name", dm);
+                if (o is { ForwardProxy: ForwardProxyMode.Url } && Generation.CaddyConfigGenerator.ForwardProxyUrlError(o.ForwardProxyUrl) is null
+                    && Generation.CaddyConfigGenerator.CheckForwardProxy(o.ForwardProxyUrl!, guard) is { } pm)
+                    yield return (field + ".forwardProxyUrl", pm);
+            }
+        }
         foreach (var m in guard.CheckRoutesJson(host.AdvancedRoutesJson))
             yield return ("advancedRoutesJson", m);
     }
+
+    private static List<string> SrvUpstreams(SiteHost h) => h.AllUpstreamOptions().Select(o => o.Dynamic)
+        .Where(d => d is { Kind: DynamicUpstreamKind.Srv }).Select(d => d!.Name.Trim().TrimEnd('.').ToLowerInvariant()).ToList();
 
     /// <summary>Semantic comparison (whitespace/formatting changes are not changes).</summary>
     public static bool AdvancedRoutesChanged(string? next, string? previous)

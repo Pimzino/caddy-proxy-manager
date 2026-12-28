@@ -139,7 +139,7 @@ public sealed class CertificateWatcher(
     {
         if (certs.Count == 0) return false;
         var ids = certs.Select(c => c.Id).ToHashSet();
-        var used = store.Col<SiteHost>().FindAll().Any(h => h.Enabled && h.Tls == TlsMode.Custom && h.CertificateId is not null && ids.Contains(h.CertificateId));
+        var used = store.Col<SiteHost>().FindAll().Any(h => h.Enabled && h.UsedCertificateIds().Any(ids.Contains));
         if (!used) return false;
 
         var names = string.Join(", ", certs.Select(c => c.Name));

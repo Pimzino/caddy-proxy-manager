@@ -257,7 +257,7 @@ internal static class CertificateEndpoints
             }
 
             var reload = existing.Source == CertificateSource.FilePath ? r.ThumbprintChanged : r.FilesWritten;
-            var used = store.Col<SiteHost>().FindAll().Any(h => h.Enabled && h.Tls == TlsMode.Custom && h.CertificateId == id);
+            var used = store.Col<SiteHost>().FindAll().Any(h => h.Enabled && h.UsedCertificateIds().Contains(id));
             var details = r.ThumbprintChanged ? $"thumbprint {existing.Thumbprint} → {r.Certificate.Thumbprint}" : "unchanged";
             if (!reload || !used)
             {
@@ -280,9 +280,9 @@ internal static class CertificateEndpoints
             var col = store.Col<Certificate>();
             var existing = col.FindById(id);
             if (existing is null) return ApiResults.NotFound("Certificate");
-            var users = store.Col<SiteHost>().FindAll().Where(h => h.Tls == TlsMode.Custom && h.CertificateId == id).ToList();
+            var users = store.Col<SiteHost>().FindAll().Where(h => h.UsedCertificateIds().Contains(id)).ToList();
             if (users.Count > 0)
-                return ApiResults.Conflict($"The certificate '{existing.Name}' is used by {users.Count} host(s): {string.Join(", ", users.Select(h => h.Domains.FirstOrDefault() ?? h.Id))}. Change their TLS settings first.");
+                return ApiResults.Conflict($"The certificate '{existing.Name}' is used by {users.Count} host(s): {string.Join(", ", users.Select(h => h.Domains.FirstOrDefault() ?? h.Id))}. Change their TLS settings (or the client certificate for their upstreams) first.");
             return await ConfigTransaction.RunAsync(http, $"Certificate deleted: {existing.Name}",
                 persist: () => col.Delete(id),
                 rollback: () => col.Upsert(existing),

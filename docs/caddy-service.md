@@ -201,7 +201,7 @@ The **Upstream health** card lists the backends (upstreams) of your proxy hosts 
 | Active requests | Requests in progress to this upstream. |
 | Recent failures | Recent failed requests. |
 
-Caddy knows an upstream's health only when the host's active health check measures it; the manager does not configure passive health checks. **Not monitored** means that no check measures it, so Caddy would report it healthy even when it is down. Turn on the active health check on the host to monitor it (see [Proxy hosts](proxy-hosts.md)). Upstreams appear once proxy hosts have received traffic.
+Caddy knows an upstream's health only when the host's active or passive health check measures it. **Not monitored** means that no check measures it, so Caddy would report it healthy even when it is down. Turn on the active health check on the host to monitor it (see [Proxy hosts](proxy-hosts.md)). Upstreams appear once proxy hosts have received traffic.
 
 ## Related
 

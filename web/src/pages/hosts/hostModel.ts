@@ -9,6 +9,7 @@ import {
   jsonArrayError,
   type FieldErrors,
 } from '@/lib/validation';
+import { healthDetails, newBalancing, newPassiveHealthCheck, toUpstreamOptions, validateProxyOptions } from './upstreamOptions';
 
 export const HOST_KINDS: HostKind[] = ['proxy', 'redirect', 'static', 'response'];
 
@@ -67,6 +68,10 @@ export const LOAD_BALANCING: { value: SiteHostFields['loadBalancing']; label: st
   { value: 'ipHash', label: 'Client IP hash (sticky)' },
   { value: 'cookie', label: 'Cookie (sticky)' },
   { value: 'uriHash', label: 'URI hash' },
+  { value: 'weightedRoundRobin', label: 'Weighted round robin' },
+  { value: 'randomChoose', label: 'Least busy of a few random ones' },
+  { value: 'header', label: 'Request header (sticky)' },
+  { value: 'query', label: 'Query parameter (sticky)' },
 ];
 
 export const HEADER_ACTIONS: { value: HeaderOp['action']; label: string }[] = [
@@ -105,6 +110,9 @@ export function newHost(kind: HostKind): SiteHostFields {
     responseHeaders: [],
     upstreams: kind === 'proxy' ? [newUpstream()] : [],
     loadBalancing: 'roundRobin',
+    balancing: null,
+    passiveHealthCheck: null,
+    upstreamOptions: null,
     healthCheck: { enabled: false, path: '/', intervalSeconds: 30, timeoutSeconds: 5, expectStatus: 0 },
     upstreamTlsInsecure: false,
     upstreamNtlm: false,
@@ -134,7 +142,10 @@ export function toFields(h: SiteHost): SiteHostFields {
     ...rest,
     healthCheck: { ...base.healthCheck, ...rest.healthCheck },
     upstreams: rest.upstreams ?? [],
-    locations: (rest.locations ?? []).map((l) => ({ ...l, upstreams: l.upstreams ?? [] })),
+    locations: (rest.locations ?? []).map((l) => ({ ...l, upstreams: l.upstreams ?? [], upstreamOptions: toUpstreamOptions(l.upstreamOptions) })),
+    balancing: rest.balancing ? { ...newBalancing(), ...rest.balancing } : null,
+    passiveHealthCheck: rest.passiveHealthCheck ? { ...newPassiveHealthCheck(), ...rest.passiveHealthCheck } : null,
+    upstreamOptions: toUpstreamOptions(rest.upstreamOptions),
     requestHeaders: rest.requestHeaders ?? [],
     responseHeaders: rest.responseHeaders ?? [],
     accessLogLevels: rest.accessLogLevels ?? [],
@@ -164,6 +175,7 @@ export function toPayload(h: SiteHostFields): SiteHostFields {
     writeMinRateBytes: h.writeMinRateBytes == null || Number.isNaN(h.writeMinRateBytes) ? null : h.writeMinRateBytes,
     maxWriteChunkKb: h.maxWriteChunkKb == null || Number.isNaN(h.maxWriteChunkKb) ? null : h.maxWriteChunkKb,
     accessLogLevels: h.accessLogLevels.map((r) => ({ ...r, path: r.path.trim() })),
+    healthCheck: healthDetails(h.healthCheck),
     upstreams: cleanUpstreams(h.upstreams),
     locations: h.locations.map((l) =>
       l.urlPattern != null
@@ -186,8 +198,8 @@ export function toPayload(h: SiteHostFields): SiteHostFields {
   };
 }
 
-function validateUpstreams(list: Upstream[], prefix: string, errors: FieldErrors) {
-  if (list.length === 0) errors[prefix] = 'Add at least one upstream server.';
+function validateUpstreams(list: Upstream[], prefix: string, errors: FieldErrors, optional = false) {
+  if (list.length === 0 && !optional) errors[prefix] = 'Add at least one upstream server.';
   list.forEach((u, i) => {
     if (!u.host.trim()) errors[`${prefix}.${i}.host`] = 'Enter the upstream host name or IP address.';
     else if (!isValidUpstreamHost(u.host)) errors[`${prefix}.${i}.host`] = `"${u.host}" is not a valid host name or IP address.`;
@@ -218,7 +230,8 @@ export function validateHost(h: SiteHostFields, ctx: HostValidationContext = {})
   if (bad.length) e.domains = `Invalid domain name: ${bad.join(', ')}`;
 
   if (h.kind === 'proxy') {
-    validateUpstreams(h.upstreams, 'upstreams', e);
+    validateUpstreams(h.upstreams, 'upstreams', e, !!h.upstreamOptions?.dynamic);
+    validateProxyOptions(h, e);
     if (h.healthCheck.enabled) {
       if (!h.healthCheck.path.startsWith('/')) e['healthCheck.path'] = 'The health check path must start with "/".';
       if (!(h.healthCheck.intervalSeconds >= 1)) e['healthCheck.intervalSeconds'] = 'Interval must be at least 1 second.';
@@ -237,14 +250,14 @@ export function validateHost(h: SiteHostFields, ctx: HostValidationContext = {})
         else if (!pattern.startsWith('/') && !pattern.includes('://')) e[key] = 'Start the pattern with / (any host), or with a scheme and host.';
         else if (paths.has(`pattern:${pattern}`)) e[key] = 'This URL pattern is used by another location.';
         paths.add(`pattern:${pattern}`);
-        validateUpstreams(l.upstreams, `locations.${i}.upstreams`, e);
+        validateUpstreams(l.upstreams, `locations.${i}.upstreams`, e, !!l.upstreamOptions?.dynamic);
         return;
       }
       const p = l.path.trim();
       if (!p.startsWith('/')) e[`locations.${i}.path`] = 'The path must start with "/".';
       else if (paths.has(p)) e[`locations.${i}.path`] = `The path ${p} is used by another location.`;
       paths.add(p);
-      validateUpstreams(l.upstreams, `locations.${i}.upstreams`, e);
+      validateUpstreams(l.upstreams, `locations.${i}.upstreams`, e, !!l.upstreamOptions?.dynamic);
     });
     validateHeaders(h.requestHeaders, 'requestHeaders', e);
   }
@@ -325,7 +338,7 @@ const TAB_OF_FIELD: Record<string, HostTab> = {
 };
 
 const DETAIL_FIELDS = new Set([
-  'domains', 'upstreams', 'loadBalancing', 'healthCheck', 'upstreamTlsInsecure', 'upstreamNtlm', 'upstreamHostHeader',
+  'domains', 'upstreams', 'loadBalancing', 'balancing', 'healthCheck', 'passiveHealthCheck', 'upstreamOptions', 'upstreamTlsInsecure', 'upstreamNtlm', 'upstreamHostHeader',
   'redirectTarget', 'redirectCode', 'preservePath', 'rootPath', 'browse', 'browsePlainTimeFormat', 'spaFallback', 'responseStatus',
   'responseBody', 'responseContentType', 'compression', 'enabled', 'kind',
 ]);

@@ -18,7 +18,7 @@ public sealed record CaddyfileImportResult(List<SiteHost> Drafts, List<string> U
 /// verbatim in the draft's advanced routes (and listed in <c>Unmapped</c>) with a warning; basic_auth is preserved
 /// that way too so imported sites stay protected.
 /// </summary>
-public static class CaddyfileImporter
+public static partial class CaddyfileImporter
 {
     private const string Note = "Imported from a Caddyfile.";
 
@@ -286,6 +286,9 @@ public static class CaddyfileImporter
                 d.UpstreamNtlm = rp.Ntlm;
                 d.LoadBalancing = rp.Policy;
                 d.HealthCheck = rp.Health;
+                d.Balancing = rp.Balancing;
+                d.PassiveHealthCheck = rp.Passive;
+                d.UpstreamOptions = rp.Options;
                 d.RequestHeaders = rp.RequestHeaders;
                 d.UpstreamHostHeader = rp.HostHeader;
                 d.ResponseHeaders.AddRange(rp.ResponseHeaders);
@@ -401,12 +404,12 @@ public static class CaddyfileImporter
         if (m["url_pattern"] is JsonObject up && up.All(p => p.Key is "pattern" or "ignore_case") && Str(up["pattern"]) is { } pattern
             && CaddyConfigGenerator.UrlPatternError(pattern) is null && Flatten([new JsonObject { ["handle"] = handle.DeepClone() }]).ToList() is [{ } only]
             && only["match"] is null && only["handle"] is JsonArray { Count: 1 } single && single[0] is JsonObject upProxy && Str(upProxy["handler"]) == "reverse_proxy"
-            && upProxy.All(k => k.Key is "handler" or "upstreams" or "transport") && TryReverseProxy(upProxy, site.Label, ctx, out var upParsed) && !upParsed.Ntlm)
+            && upProxy.All(k => LocationProxyKeys.Contains(k.Key)) && TryReverseProxy(upProxy, site.Label, ctx, out var upParsed) && !upParsed.Ntlm)
         {
             site.Locations.Add((new ProxyLocation
             {
                 UrlPattern = pattern, UrlPatternIgnoreCase = up["ignore_case"] is JsonValue ic && ic.GetValueKind() == JsonValueKind.True,
-                Upstreams = upParsed.Upstreams, UpstreamTlsInsecure = upParsed.Insecure,
+                Upstreams = upParsed.Upstreams, UpstreamTlsInsecure = upParsed.Insecure, UpstreamOptions = upParsed.Options,
             }, r));
             return true;
         }
@@ -436,9 +439,9 @@ public static class CaddyfileImporter
             }
             if (handlers.Count != 1 || Str(handlers[0]["handler"]) != "reverse_proxy") return false;
             var rp = handlers[0];
-            if (rp.Any(k => k.Key is not ("handler" or "upstreams" or "transport"))) return false;
+            if (rp.Any(k => !LocationProxyKeys.Contains(k.Key))) return false;
             if (!TryReverseProxy(rp, site.Label, ctx, out var parsed) || parsed.Ntlm) return false;
-            var loc = new ProxyLocation { Path = prefix, StripPrefix = strip, Upstreams = parsed.Upstreams, UpstreamTlsInsecure = parsed.Insecure };
+            var loc = new ProxyLocation { Path = prefix, StripPrefix = strip, Upstreams = parsed.Upstreams, UpstreamTlsInsecure = parsed.Insecure, UpstreamOptions = parsed.Options };
             site.Locations.Add((loc, r));
             return true;
         }
@@ -448,9 +451,13 @@ public static class CaddyfileImporter
     // ------------------------------------------------------------------ reverse_proxy
 
     private sealed record ProxyParts(List<Upstream> Upstreams, bool Insecure, bool Ntlm, LoadBalancingPolicy Policy, HealthCheck Health,
-        List<HeaderOp> RequestHeaders, string? HostHeader, List<HeaderOp> ResponseHeaders);
+        List<HeaderOp> RequestHeaders, string? HostHeader, List<HeaderOp> ResponseHeaders,
+        ProxyBalancing? Balancing, PassiveHealthCheck? Passive, UpstreamOptions? Options);
 
-    private static readonly string[] ProxyNotMappable = ["dynamic_upstreams", "handle_response", "rewrite", "request_buffers", "response_buffers"];
+    private static readonly string[] ProxyNotMappable = ["handle_response"];
+    /// <summary>reverse_proxy fields a location has of its own; the others belong to the host.</summary>
+    private static readonly string[] LocationProxyKeys = ["handler", "upstreams", "transport", "dynamic_upstreams", "rewrite", "flush_interval",
+        "request_buffers", "response_buffers", "stream_timeout", "stream_close_delay", "stream_buffer_size"];
 
     /// <summary>The level of a log_level vars handler (Caddy v2.11.8 "log_level" directive), or null.</summary>
     private static AccessLogLevel? LogLevel(JsonObject vars) =>
@@ -474,7 +481,15 @@ public static class CaddyfileImporter
     {
         parts = null!;
         if (rp.Any(p => ProxyNotMappable.Contains(p.Key))) return false;
-        if (rp["upstreams"] is not JsonArray ups || ups.Count == 0) return false;
+        var ups = rp["upstreams"] as JsonArray ?? [];
+        var options = new UpstreamOptions();
+        if (rp["dynamic_upstreams"] is { } dyn)
+        {
+            if (DynamicSource(dyn, options) is not { } dynamic) return false; // several sources, or options without a field
+            options.Dynamic = dynamic;
+        }
+        else if (ups.Count == 0) return false;
+        if (!TryProxyExtras(rp, options)) return false;
 
         var scheme = UpstreamScheme.Http;
         var insecure = false;
@@ -495,12 +510,14 @@ public static class CaddyfileImporter
             {
                 scheme = UpstreamScheme.Https;
                 insecure = t["insecure_skip_verify"] is JsonValue iv && iv.GetValueKind() == JsonValueKind.True;
-                foreach (var key in t.Select(x => x.Key).Where(k => k != "insecure_skip_verify"))
+                foreach (var key in t.Select(x => x.Key).Where(k => k != "insecure_skip_verify" && !TryTlsOption(k, t[k], options)))
                     ctx.Warn($"'{label}': upstream TLS option '{key}' is not supported and was ignored.");
             }
-            foreach (var key in transport.Select(x => x.Key).Where(k => k is not ("protocol" or "tls")))
+            foreach (var key in transport.Select(x => x.Key).Where(k => k is not ("protocol" or "tls") && !TryTransportOption(k, transport[k], options)))
                 ctx.Warn($"'{label}': reverse_proxy transport option '{key}' is not supported and was ignored.");
         }
+
+        if (options.Dynamic is not null) options.Dynamic.Scheme = scheme;
 
         var upstreams = new List<Upstream>();
         foreach (var u in ups)
@@ -511,20 +528,33 @@ public static class CaddyfileImporter
         }
 
         var policy = LoadBalancingPolicy.RoundRobin;
+        var balancing = new ProxyBalancing();
         if (rp["load_balancing"] is JsonObject lb)
         {
             var name = Str(lb["selection_policy"]?["policy"]);
             if (name is not null)
             {
                 var match = Enum.GetValues<LoadBalancingPolicy>().Where(x => CaddyConfigGenerator.PolicyName(x) == name).ToList();
-                if (match.Count == 1) policy = match[0];
+                if (match.Count == 1)
+                {
+                    policy = match[0];
+                    ReadPolicy(lb["selection_policy"]!.AsObject(), policy, balancing, upstreams, label, ctx);
+                }
                 else ctx.Warn($"'{label}': load balancing policy '{name}' is not supported; the draft uses round robin.");
             }
-            foreach (var key in lb.Select(x => x.Key).Where(k => k is not ("selection_policy" or "try_duration" or "try_interval" or "retries")))
+            balancing.Retries = Int(lb["retries"]);
+            balancing.TryDurationSeconds = Whole(lb["try_duration"], Second);
+            balancing.TryIntervalMs = Whole(lb["try_interval"], Millisecond);
+            var retryMethods = lb["retry_match"] is JsonArray { Count: 1 } rm && rm[0] is JsonObject { Count: 1 } set && set["method"] is JsonArray ms
+                ? ms.Select(Str).OfType<string>().ToList() : [];
+            var retryMapped = retryMethods.Contains("GET") && retryMethods.All(m => m == "GET" || CaddyConfigGenerator.RetryableMethods.Contains(m));
+            if (retryMapped) balancing.RetryMethods = retryMethods.Where(m => m != "GET").ToList();
+            foreach (var key in lb.Select(x => x.Key).Where(k => k is not ("selection_policy" or "try_duration" or "try_interval" or "retries") && !(k == "retry_match" && retryMapped)))
                 ctx.Warn($"'{label}': load balancing option '{key}' is not supported and was ignored.");
         }
 
         var health = new HealthCheck();
+        PassiveHealthCheck? passive = null;
         if (rp["health_checks"] is JsonObject hc)
         {
             if (hc["active"] is JsonObject active)
@@ -535,11 +565,20 @@ public static class CaddyfileImporter
                 health.IntervalSeconds = Seconds(active["interval"]) ?? 30;
                 health.TimeoutSeconds = Seconds(active["timeout"]) ?? 5;
                 health.ExpectStatus = Int(active["expect_status"]) ?? 0;
-                foreach (var key in active.Select(x => x.Key).Where(k => k is not ("uri" or "path" or "interval" or "timeout" or "expect_status")))
+                foreach (var key in active.Select(x => x.Key).Where(k => k is not ("uri" or "path" or "interval" or "timeout" or "expect_status") && !TryHealthOption(k, active[k], health)))
                     ctx.Warn($"'{label}': active health check option '{key}' is not supported and was ignored.");
             }
-            if (hc["passive"] is not null)
-                ctx.Warn($"'{label}': passive health checks are not supported and were ignored.");
+            if (hc["passive"] is JsonObject pc)
+            {
+                if (Whole(pc["fail_duration"], Second) is int remember)
+                    passive = new PassiveHealthCheck
+                    {
+                        Enabled = true, FailDurationSeconds = remember, MaxFails = Int(pc["max_fails"]) ?? 1,
+                        UnhealthyStatus = (pc["unhealthy_status"] as JsonArray)?.Select(Int).OfType<int>().ToList() ?? [],
+                        UnhealthyLatencyMs = Whole(pc["unhealthy_latency"], Millisecond), MaxRequests = Int(pc["unhealthy_request_count"]),
+                    };
+                else ctx.Warn($"'{label}': passive health checks without a fail_duration of whole seconds are not supported and were ignored.");
+            }
         }
 
         var requestHeaders = new List<HeaderOp>();
@@ -568,10 +607,10 @@ public static class CaddyfileImporter
 
         if (Str(rp["proxy_status_name"]) is { } statusName)
             ctx.Warn($"'{label}': proxy_status_name '{statusName}' is not imported; it is one setting for all hosts: Settings > Caddy > Proxy-Status name.");
-        foreach (var key in rp.Select(x => x.Key).Where(k => k is not ("proxy_status_name" or "handler" or "upstreams" or "transport" or "load_balancing" or "health_checks" or "headers")))
+        foreach (var key in rp.Select(x => x.Key).Where(k => k is not ("proxy_status_name" or "handler" or "upstreams" or "transport" or "load_balancing" or "health_checks" or "headers") && !LocationProxyKeys.Contains(k)))
             ctx.Warn($"'{label}': reverse_proxy option '{key}' is not supported and was ignored.");
 
-        parts = new ProxyParts(upstreams, insecure, ntlm, policy, health, requestHeaders, hostHeader, responseHeaders);
+        parts = new ProxyParts(upstreams, insecure, ntlm, policy, health, requestHeaders, hostHeader, responseHeaders, balancing, passive, options);
         return true;
     }
 

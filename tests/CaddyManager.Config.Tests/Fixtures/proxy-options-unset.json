@@ -1,0 +1,1402 @@
+{
+  "http_port": 80,
+  "https_port": 443,
+  "servers": {
+    "srv0": {
+      "listen": [
+        ":443"
+      ],
+      "routes": [
+        {
+          "match": [
+            {
+              "host": [
+                "a.example.com",
+                "b.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "match": [
+                    {
+                      "url_pattern": {
+                        "pattern": "/books/:id"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "headers": {
+                        "request": {
+                          "set": {
+                            "Host": [
+                              "{http.request.hostport}"
+                            ],
+                            "X-Env": [
+                              "test"
+                            ]
+                          }
+                        }
+                      },
+                      "transport": {
+                        "protocol": "http",
+                        "tls": {}
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "books.lan:443"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/api",
+                        "/api/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "rewrite",
+                      "strip_path_prefix": "/api"
+                    },
+                    {
+                      "handler": "reverse_proxy",
+                      "headers": {
+                        "request": {
+                          "set": {
+                            "X-Env": [
+                              "test"
+                            ]
+                          }
+                        }
+                      },
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "round_robin"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "10.0.0.4:90"
+                        },
+                        {
+                          "dial": "10.0.0.5:90"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "match": [
+                            {
+                              "host": [
+                                "a.example.com"
+                              ]
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "reverse_proxy",
+                              "headers": {
+                                "request": {
+                                  "set": {
+                                    "Host": [
+                                      "{http.request.hostport}"
+                                    ],
+                                    "X-Env": [
+                                      "test"
+                                    ]
+                                  }
+                                }
+                              },
+                              "transport": {
+                                "protocol": "http",
+                                "tls": {
+                                  "insecure_skip_verify": true,
+                                  "server_name": "a.example.com"
+                                }
+                              },
+                              "health_checks": {
+                                "active": {
+                                  "uri": "/up?x=1",
+                                  "interval": "10s",
+                                  "timeout": "2s",
+                                  "expect_status": 204,
+                                  "headers": {
+                                    "Host": [
+                                      "a.example.com"
+                                    ]
+                                  }
+                                }
+                              },
+                              "upstreams": [
+                                {
+                                  "dial": "10.0.0.3:443"
+                                }
+                              ]
+                            }
+                          ],
+                          "terminal": true
+                        },
+                        {
+                          "match": [
+                            {
+                              "host": [
+                                "b.example.com"
+                              ]
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "reverse_proxy",
+                              "headers": {
+                                "request": {
+                                  "set": {
+                                    "Host": [
+                                      "{http.request.hostport}"
+                                    ],
+                                    "X-Env": [
+                                      "test"
+                                    ]
+                                  }
+                                }
+                              },
+                              "transport": {
+                                "protocol": "http",
+                                "tls": {
+                                  "insecure_skip_verify": true,
+                                  "server_name": "b.example.com"
+                                }
+                              },
+                              "health_checks": {
+                                "active": {
+                                  "uri": "/up?x=1",
+                                  "interval": "10s",
+                                  "timeout": "2s",
+                                  "expect_status": 204,
+                                  "headers": {
+                                    "Host": [
+                                      "a.example.com"
+                                    ]
+                                  }
+                                }
+                              },
+                              "upstreams": [
+                                {
+                                  "dial": "10.0.0.3:443"
+                                }
+                              ]
+                            }
+                          ],
+                          "terminal": true
+                        },
+                        {
+                          "handle": [
+                            {
+                              "handler": "reverse_proxy",
+                              "headers": {
+                                "request": {
+                                  "set": {
+                                    "Host": [
+                                      "{http.request.hostport}"
+                                    ],
+                                    "X-Env": [
+                                      "test"
+                                    ]
+                                  }
+                                }
+                              },
+                              "transport": {
+                                "protocol": "http",
+                                "tls": {
+                                  "insecure_skip_verify": true
+                                }
+                              },
+                              "health_checks": {
+                                "active": {
+                                  "uri": "/up?x=1",
+                                  "interval": "10s",
+                                  "timeout": "2s",
+                                  "expect_status": 204,
+                                  "headers": {
+                                    "Host": [
+                                      "a.example.com"
+                                    ]
+                                  }
+                                }
+                              },
+                              "upstreams": [
+                                {
+                                  "dial": "10.0.0.3:443"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 404,
+              "body": "404 Not Found\n",
+              "headers": {
+                "Content-Type": [
+                  "text/plain; charset=utf-8"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "automatic_https": {
+        "disable_redirects": true,
+        "skip": [
+          "cookie.example.com",
+          "first.example.com",
+          "iis.example.com",
+          "iphash.example.com",
+          "leastconn.example.com",
+          "random.example.com",
+          "roundrobin.example.com",
+          "urihash.example.com"
+        ]
+      },
+      "logs": {},
+      "protocols": [
+        "h1",
+        "h2"
+      ]
+    },
+    "srv1": {
+      "listen": [
+        ":80"
+      ],
+      "routes": [
+        {
+          "match": [
+            {
+              "host": [
+                "a.example.com",
+                "b.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "match": [
+                    {
+                      "vars_regexp": {
+                        "{http.request.hostport}": {
+                          "name": "cpm_redir_host",
+                          "pattern": "^(\\[[^\\]]+\\]|[^:\\[\\]]+)(:[0-9]*)?$"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 308,
+                      "headers": {
+                        "Location": [
+                          "https://{http.regexp.cpm_redir_host.1}{http.request.uri}"
+                        ]
+                      },
+                      "close": true
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 308,
+                      "headers": {
+                        "Location": [
+                          "https://{http.request.host}{http.request.uri}"
+                        ]
+                      },
+                      "close": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "cookie.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "cookie"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "first.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "first"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "iis.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "headers": {
+                        "request": {
+                          "set": {
+                            "Host": [
+                              "{http.reverse_proxy.upstream.hostport}"
+                            ]
+                          }
+                        }
+                      },
+                      "transport": {
+                        "protocol": "http_ntlm"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "iphash.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "client_ip_hash"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "leastconn.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "least_conn"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "random.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "random"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "roundrobin.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "round_robin"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "urihash.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "uri_hash"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 404,
+              "body": "404 Not Found\n",
+              "headers": {
+                "Content-Type": [
+                  "text/plain; charset=utf-8"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "logs": {},
+      "protocols": [
+        "h1"
+      ]
+    }
+  }
+}
+{
+  "http_port": 80,
+  "https_port": 443,
+  "servers": {
+    "srv0": {
+      "listen": [
+        ":443"
+      ],
+      "routes": [
+        {
+          "match": [
+            {
+              "host": [
+                "a.example.com",
+                "b.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "match": [
+                    {
+                      "url_pattern": {
+                        "pattern": "/books/:id"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "headers": {
+                        "request": {
+                          "set": {
+                            "Host": [
+                              "{http.request.hostport}"
+                            ],
+                            "X-Env": [
+                              "test"
+                            ]
+                          }
+                        }
+                      },
+                      "request_buffers": 4096,
+                      "transport": {
+                        "protocol": "http",
+                        "tls": {}
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "books.lan:443"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/api",
+                        "/api/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "rewrite",
+                      "strip_path_prefix": "/api"
+                    },
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "headers": {
+                        "request": {
+                          "set": {
+                            "X-Env": [
+                              "test"
+                            ]
+                          }
+                        }
+                      },
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "round_robin"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "10.0.0.4:90"
+                        },
+                        {
+                          "dial": "10.0.0.5:90"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "match": [
+                            {
+                              "host": [
+                                "a.example.com"
+                              ]
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "reverse_proxy",
+                              "proxy_status_name": "edge",
+                              "headers": {
+                                "request": {
+                                  "set": {
+                                    "Host": [
+                                      "{http.request.hostport}"
+                                    ],
+                                    "X-Env": [
+                                      "test"
+                                    ]
+                                  }
+                                }
+                              },
+                              "request_buffers": 4096,
+                              "transport": {
+                                "protocol": "http",
+                                "tls": {
+                                  "insecure_skip_verify": true,
+                                  "server_name": "a.example.com"
+                                }
+                              },
+                              "health_checks": {
+                                "active": {
+                                  "uri": "/up?x=1",
+                                  "interval": "10s",
+                                  "timeout": "2s",
+                                  "expect_status": 204,
+                                  "headers": {
+                                    "Host": [
+                                      "a.example.com"
+                                    ]
+                                  }
+                                }
+                              },
+                              "upstreams": [
+                                {
+                                  "dial": "10.0.0.3:443"
+                                }
+                              ]
+                            }
+                          ],
+                          "terminal": true
+                        },
+                        {
+                          "match": [
+                            {
+                              "host": [
+                                "b.example.com"
+                              ]
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "reverse_proxy",
+                              "proxy_status_name": "edge",
+                              "headers": {
+                                "request": {
+                                  "set": {
+                                    "Host": [
+                                      "{http.request.hostport}"
+                                    ],
+                                    "X-Env": [
+                                      "test"
+                                    ]
+                                  }
+                                }
+                              },
+                              "request_buffers": 4096,
+                              "transport": {
+                                "protocol": "http",
+                                "tls": {
+                                  "insecure_skip_verify": true,
+                                  "server_name": "b.example.com"
+                                }
+                              },
+                              "health_checks": {
+                                "active": {
+                                  "uri": "/up?x=1",
+                                  "interval": "10s",
+                                  "timeout": "2s",
+                                  "expect_status": 204,
+                                  "headers": {
+                                    "Host": [
+                                      "a.example.com"
+                                    ]
+                                  }
+                                }
+                              },
+                              "upstreams": [
+                                {
+                                  "dial": "10.0.0.3:443"
+                                }
+                              ]
+                            }
+                          ],
+                          "terminal": true
+                        },
+                        {
+                          "handle": [
+                            {
+                              "handler": "reverse_proxy",
+                              "proxy_status_name": "edge",
+                              "headers": {
+                                "request": {
+                                  "set": {
+                                    "Host": [
+                                      "{http.request.hostport}"
+                                    ],
+                                    "X-Env": [
+                                      "test"
+                                    ]
+                                  }
+                                }
+                              },
+                              "request_buffers": 4096,
+                              "transport": {
+                                "protocol": "http",
+                                "tls": {
+                                  "insecure_skip_verify": true
+                                }
+                              },
+                              "health_checks": {
+                                "active": {
+                                  "uri": "/up?x=1",
+                                  "interval": "10s",
+                                  "timeout": "2s",
+                                  "expect_status": 204,
+                                  "headers": {
+                                    "Host": [
+                                      "a.example.com"
+                                    ]
+                                  }
+                                }
+                              },
+                              "upstreams": [
+                                {
+                                  "dial": "10.0.0.3:443"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 404,
+              "body": "404 Not Found\n",
+              "headers": {
+                "Content-Type": [
+                  "text/plain; charset=utf-8"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "automatic_https": {
+        "disable_redirects": true,
+        "skip": [
+          "cookie.example.com",
+          "first.example.com",
+          "iis.example.com",
+          "iphash.example.com",
+          "leastconn.example.com",
+          "random.example.com",
+          "roundrobin.example.com",
+          "urihash.example.com"
+        ]
+      },
+      "logs": {},
+      "protocols": [
+        "h1",
+        "h2",
+        "h3"
+      ],
+      "allow_0rtt": false
+    },
+    "srv1": {
+      "listen": [
+        ":80"
+      ],
+      "routes": [
+        {
+          "match": [
+            {
+              "host": [
+                "a.example.com",
+                "b.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "match": [
+                    {
+                      "vars_regexp": {
+                        "{http.request.hostport}": {
+                          "name": "cpm_redir_host",
+                          "pattern": "^(\\[[^\\]]+\\]|[^:\\[\\]]+)(:[0-9]*)?$"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 308,
+                      "headers": {
+                        "Location": [
+                          "https://{http.regexp.cpm_redir_host.1}{http.request.uri}"
+                        ]
+                      },
+                      "close": true
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 308,
+                      "headers": {
+                        "Location": [
+                          "https://{http.request.host}{http.request.uri}"
+                        ]
+                      },
+                      "close": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "cookie.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "cookie"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "first.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "first"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "iis.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "headers": {
+                        "request": {
+                          "set": {
+                            "Host": [
+                              "{http.reverse_proxy.upstream.hostport}"
+                            ]
+                          }
+                        }
+                      },
+                      "request_buffers": 4096,
+                      "transport": {
+                        "protocol": "http_ntlm"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "iphash.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "client_ip_hash"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "leastconn.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "least_conn"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "random.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "random"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "roundrobin.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "round_robin"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "urihash.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "proxy_status_name": "edge",
+                      "request_buffers": 4096,
+                      "load_balancing": {
+                        "selection_policy": {
+                          "policy": "uri_hash"
+                        },
+                        "try_duration": "5s"
+                      },
+                      "upstreams": [
+                        {
+                          "dial": "127.0.0.1:8080"
+                        },
+                        {
+                          "dial": "10.0.0.2:8081"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 404,
+              "body": "404 Not Found\n",
+              "headers": {
+                "Content-Type": [
+                  "text/plain; charset=utf-8"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "logs": {},
+      "protocols": [
+        "h1"
+      ]
+    }
+  }
+}

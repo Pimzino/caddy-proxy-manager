@@ -71,6 +71,7 @@ internal static class CaddyfileImportEndpoints
                     v.Add(prefix + field, message);
             }
             if (!v.IsValid) return v.ToResult("One or more imported hosts are invalid; nothing was created.");
+            foreach (var h in hosts) ModelValidation.ProtectSecrets(h, null, http.RequestServices.GetService<ISecretProtector>());
 
             var conflicts = Conflicts(hosts, store);
             if (conflicts.Count > 0)

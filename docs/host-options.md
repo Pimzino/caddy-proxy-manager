@@ -137,14 +137,15 @@ The **Locations** tab (proxy hosts only) sends part of a host's requests to diff
 | Path prefix | `/` | Required. Must start with `/`, be unique on the host, and contain no `*` or spaces. A trailing `/` is ignored. Caddy placeholders such as `{env.API_PREFIX}` are allowed with Caddy `v2.11.9` or later. |
 | URL pattern | empty | Required for **URL pattern**. See [URL patterns](#url-patterns). |
 | Ignore case | off | Shown for **URL pattern**. Matches `/Books/1` as well as `/books/1`. |
-| Upstreams | one `http` upstream on port 80 | Same rules as the host's upstreams. All must use the same scheme. |
+| Upstreams | one `http` upstream on port 80 | Same rules as the host's upstreams. All must use the same scheme. A **Weight** column appears when the host uses **Weighted round robin**. |
 | Strip path prefix | off | Shown for **Path prefix**. Removes the prefix before forwarding: `/api/users` reaches the upstream as `/users`. |
 | Skip upstream certificate verification | off | Shown for `https` upstreams. Same as on the **Details** tab. |
 
 - A location `/api` matches `/api` and everything below `/api/`, but not `/apiv2`. Upper and lower case do not matter for a path prefix.
 - Locations are checked before the host's default upstreams: first the URL pattern locations in the order listed, then the path prefixes, longest first. A location `/` matches every request, so the default upstreams are never used.
-- Locations use the host's load balancing, **Host header sent to upstream**, request headers and NTLM setting.
-- Locations have no active health check.
+- Locations use the host's load balancing, retries, **Host header sent to upstream**, request headers and NTLM setting.
+- Below the upstreams, each location has its own groups of connection options, for example timeouts, a trusted CA or a rewrite. The host's do not apply to it. See [Advanced upstream options](proxy-hosts.md#advanced-upstream-options).
+- Locations have no health checks.
 
 ### URL patterns
 

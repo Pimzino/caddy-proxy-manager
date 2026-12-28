@@ -142,6 +142,17 @@ function audit(s: MockState, action: string, objectType: string, objectName?: st
   s.audit.unshift({ id: newId(), createdAt: iso(), updatedAt: iso(), userId: u?.id, userName: u?.name ?? 'system', action, objectType, objectName, details, remoteIp: '127.0.0.1' });
 }
 
+/** Like ModelValidation.ProtectSecrets: passwords are never returned, and kept only for the same proxy URL. */
+function protectProxyPasswords(b: SiteHostFields, existing?: SiteHost) {
+  const before = existing ? [existing.upstreamOptions, ...existing.locations.map((l) => l.upstreamOptions)] : [];
+  for (const o of [b.upstreamOptions, ...b.locations.map((l) => l.upstreamOptions)]) {
+    if (!o) continue;
+    const kept = before.some((x) => x?.hasForwardProxyPassword && x.forwardProxyUrl === o.forwardProxyUrl);
+    o.hasForwardProxyPassword = o.forwardProxy === 'url' && (o.forwardProxyPassword == null ? kept : o.forwardProxyPassword !== '');
+    delete o.forwardProxyPassword;
+  }
+}
+
 function buildConfig(s: MockState): string {
   const cs = s.caddySettings;
   const enabled = s.hosts.filter((h) => h.enabled);
@@ -672,6 +683,7 @@ const routes: [string, string, Handler][] = [
     requireRole(s, 'operator');
     const b = c.body as SiteHostFields;
     validateHost(s, b);
+    protectProxyPasswords(b);
     const res = transactional(s, `Host created: ${b.domains[0]}`, () => {
       const h = { ...b, id: newId(), createdAt: iso(), updatedAt: iso() } as SiteHost;
       s.hosts.push(h);
@@ -686,6 +698,7 @@ const routes: [string, string, Handler][] = [
     const existing = s.hosts.find((x) => x.id === c.params.id);
     if (!existing) throw new HttpError(404, 'Not found', 'Host was not found.');
     validateHost(s, b, existing.id);
+    protectProxyPasswords(b, existing);
     const res = transactional(s, `Host updated: ${b.domains[0]}`, () => {
       const h = { ...existing, ...b, id: existing.id, createdAt: existing.createdAt, updatedAt: iso() } as SiteHost;
       s.hosts = s.hosts.map((x) => (x.id === h.id ? h : x));

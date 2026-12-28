@@ -881,7 +881,8 @@ public static partial class CaddyConfigGenerator
         {
             var pattern = loc.UrlPattern!.Trim();
             var ups = ValidUpstreams(loc.Upstreams, $"Host '{label}', location '{pattern}'", ctx);
-            if (ups.Count == 0 || UrlPatternError(pattern) is not null)
+            var options = UsableOptions(loc.UpstreamOptions, $"Host '{label}', location '{pattern}'", ctx);
+            if ((ups.Count == 0 && options?.Dynamic is null) || UrlPatternError(pattern) is not null)
             {
                 ctx.Warn($"Host '{label}': location '{pattern}' has no valid upstream or pattern and was skipped.");
                 continue;
@@ -891,7 +892,7 @@ public static partial class CaddyConfigGenerator
             routes.Add(new JsonObject
             {
                 ["match"] = new JsonArray(new JsonObject { ["url_pattern"] = matcher }),
-                ["handle"] = new JsonArray(ReverseProxy(ups, loc.UpstreamTlsInsecure, h, stripAuthorization, includeHealthCheck: false, site, ctx)),
+                ["handle"] = new JsonArray(ReverseProxy(ups, loc.UpstreamTlsInsecure, h, options, stripAuthorization, includeHealthCheck: false, site, ctx)),
             });
         }
 
@@ -905,7 +906,8 @@ public static partial class CaddyConfigGenerator
         {
             WarnPathPlaceholder(path, $"Host '{label}', location '{path}'", ctx);
             var ups = ValidUpstreams(loc.Upstreams, $"Host '{label}', location '{path}'", ctx);
-            if (ups.Count == 0)
+            var options = UsableOptions(loc.UpstreamOptions, $"Host '{label}', location '{path}'", ctx);
+            if (ups.Count == 0 && options?.Dynamic is null)
             {
                 ctx.Warn($"Host '{label}': location '{path}' has no valid upstream and was skipped.");
                 continue;
@@ -913,7 +915,7 @@ public static partial class CaddyConfigGenerator
             var handles = new JsonArray();
             if (loc.StripPrefix && path != "/")
                 handles.Add(new JsonObject { ["handler"] = "rewrite", ["strip_path_prefix"] = path });
-            handles.Add(ReverseProxy(ups, loc.UpstreamTlsInsecure, h, stripAuthorization, includeHealthCheck: false, site, ctx));
+            handles.Add(ReverseProxy(ups, loc.UpstreamTlsInsecure, h, options, stripAuthorization, includeHealthCheck: false, site, ctx));
             var match = path == "/" ? StringArray(["/*"]) : StringArray([path, path + "/*"]);
             routes.Add(new JsonObject
             {
@@ -923,7 +925,8 @@ public static partial class CaddyConfigGenerator
         }
 
         var upstreams = ValidUpstreams(h.Upstreams, $"Host '{label}'", ctx);
-        if (upstreams.Count == 0)
+        var hostOptions = UsableOptions(h.UpstreamOptions, $"Host '{label}'", ctx);
+        if (upstreams.Count == 0 && hostOptions?.Dynamic is null)
         {
             ctx.Warn($"Host '{label}' has no valid upstream; requests receive 502.");
             routes.Add(new JsonObject
@@ -939,7 +942,7 @@ public static partial class CaddyConfigGenerator
         }
         routes.Add(new JsonObject
         {
-            ["handle"] = new JsonArray(ReverseProxy(upstreams, h.UpstreamTlsInsecure, h, stripAuthorization, includeHealthCheck: true, site, ctx)),
+            ["handle"] = new JsonArray(ReverseProxy(upstreams, h.UpstreamTlsInsecure, h, hostOptions, stripAuthorization, includeHealthCheck: true, site, ctx)),
         });
     }
 
@@ -1051,7 +1054,7 @@ public static partial class CaddyConfigGenerator
     /// <summary>request_buffers used on every reverse proxy while HTTP/3 is enabled (see ReverseProxy()).</summary>
     internal const int Http3RequestBufferBytes = 4096;
 
-    private static JsonObject ReverseProxy(List<Upstream> upstreams, bool insecure, SiteHost h, bool stripAuthorization,
+    private static JsonObject ReverseProxy(List<Upstream> upstreams, bool insecure, SiteHost h, UpstreamOptions? options, bool stripAuthorization,
         bool includeHealthCheck, Site site, Ctx ctx)
     {
         var label = site.Domains[0];
@@ -1065,6 +1068,8 @@ public static partial class CaddyConfigGenerator
             else rp["proxy_status_name"] = proxyStatusName;
         }
         var keepClientHost = string.IsNullOrWhiteSpace(h.UpstreamHostHeader);
+        var dynamic = options?.Dynamic;
+        var https = dynamic is not null ? dynamic.Scheme == UpstreamScheme.Https : upstreams.Any(u => u.Scheme == UpstreamScheme.Https);
 
         var request = HeaderOps(h.RequestHeaders);
         if (!string.IsNullOrWhiteSpace(h.UpstreamHostHeader))
@@ -1072,7 +1077,7 @@ public static partial class CaddyConfigGenerator
             var v = h.UpstreamHostHeader.Trim();
             request.Set["Host"] = [v == "{upstream}" ? "{http.reverse_proxy.upstream.hostport}" : v];
         }
-        else if (upstreams.Any(u => u.Scheme == UpstreamScheme.Https))
+        else if (https)
         {
             // Caddy sends the upstream's address as Host to HTTPS upstreams unless told otherwise, so "keep the
             // client's Host" has to be explicit there (appliances such as Nutanix Prism build redirects from Host).
@@ -1096,8 +1101,7 @@ public static partial class CaddyConfigGenerator
             rp["request_buffers"] = Http3RequestBufferBytes;
         }
 
-        var https = upstreams.Any(u => u.Scheme == UpstreamScheme.Https);
-        var sniNames = https && insecure && keepClientHost ? site.Domains.Where(d => !IsWildcard(d)).ToList() : [];
+        var sniNames = https && insecure && keepClientHost && string.IsNullOrWhiteSpace(options?.ServerName) ? site.Domains.Where(d => !IsWildcard(d)).ToList() : [];
         var ntlm = h.UpstreamNtlm && NtlmAvailable(label, ctx);
         if (https || ntlm)
         {
@@ -1123,29 +1127,26 @@ public static partial class CaddyConfigGenerator
             }
             rp["transport"] = transport;
         }
+        if (options is not null) ApplyUpstreamOptions(rp, options, https, insecure, label, ctx);
 
-        if (upstreams.Count > 1 || h.LoadBalancing != LoadBalancingPolicy.RoundRobin)
-        {
-            var lb = new JsonObject
-            {
-                ["selection_policy"] = new JsonObject { ["policy"] = PolicyName(h.LoadBalancing) },
-            };
-            if (upstreams.Count > 1) lb["try_duration"] = "5s";
-            rp["load_balancing"] = lb;
-        }
+        if (LoadBalancing(upstreams, dynamic is not null, h, includeHealthCheck, label, ctx) is { } lb) rp["load_balancing"] = lb;
 
-        // No passive health checks. Caddy counts EVERY proxy error as a passive failure, including a backend dropping
-        // one request's connection, and retries a GET on every upstream within try_duration, so a single request that
+        // Passive health checks are off unless the host asks for them (SiteHost.PassiveHealthCheck). Caddy counts EVERY proxy error as a
+        // passive failure, including a backend dropping one request's connection, and retries a GET on every upstream within try_duration, so a single request that
         // makes the backends drop the connection marked all of them down and the whole host answered 503 for the
         // fail_duration (repeatable by anyone). Unhealthy upstreams are detected by the optional active check instead
-        // (then reported; otherwise "not monitored", CaddyAdminClient.GetUpstreamStatusAsync).
+        // (then reported; otherwise "not monitored", CaddyAdminClient.GetUpstreamStatusAsync). With passive checks on,
+        // LoadBalancing limits the retries, so that one request cannot use up the failures of every upstream.
         // https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#passive-health-checks ;
         // https://github.com/caddyserver/caddy/blob/v2.11.7/modules/caddyhttp/reverseproxy/reverseproxy.go (countFailure)
         var healthChecks = new JsonObject();
-        if (includeHealthCheck && upstreams.Count > 1 && !h.HealthCheck.Enabled
-            && h.LoadBalancing is LoadBalancingPolicy.First or LoadBalancingPolicy.IpHash or LoadBalancingPolicy.UriHash or LoadBalancingPolicy.Cookie)
+        if (includeHealthCheck && upstreams.Count > 1 && !h.HealthCheck.Enabled && h.PassiveHealthCheck is not { Enabled: true }
+            && h.LoadBalancing is LoadBalancingPolicy.First or LoadBalancingPolicy.IpHash or LoadBalancingPolicy.UriHash or LoadBalancingPolicy.Cookie
+                or LoadBalancingPolicy.Header or LoadBalancingPolicy.Query)
             ctx.Warn($"Host '{label}': with the {h.LoadBalancing} load-balancing policy and no active health check, Caddy keeps choosing an upstream that is down, so its share of requests fails. Enable the active health check (Details tab) so a dead upstream is skipped.");
-        if (includeHealthCheck && h.HealthCheck.Enabled)
+        if (includeHealthCheck && h.HealthCheck.Enabled && dynamic is not null)
+            ctx.Warn($"Host '{label}': the active health check does not run for upstreams found in DNS; it was not applied.");
+        else if (includeHealthCheck && h.HealthCheck.Enabled)
         {
             var hc = h.HealthCheck;
             var uri = string.IsNullOrWhiteSpace(hc.Path) ? "/" : hc.Path.Trim();
@@ -1164,13 +1165,15 @@ public static partial class CaddyConfigGenerator
             // https://github.com/caddyserver/caddy/blob/v2.11.7/modules/caddyhttp/reverseproxy/healthchecks.go
             var healthHost = HealthCheckHost(h, site);
             if (healthHost is not null) active["headers"] = new JsonObject { ["Host"] = new JsonArray(healthHost) };
+            ApplyHealthCheckDetails(active, hc, upstreams, label, ctx);
             healthChecks["active"] = active;
         }
+        if (includeHealthCheck && h.PassiveHealthCheck is { Enabled: true } passive) healthChecks["passive"] = PassiveChecks(passive);
         if (healthChecks.Count > 0) rp["health_checks"] = healthChecks;
 
         var ups = new JsonArray();
         foreach (var u in upstreams) ups.Add(new JsonObject { ["dial"] = NetUtil.HostPort(u.Host, u.Port) });
-        rp["upstreams"] = ups;
+        if (ups.Count > 0) rp["upstreams"] = ups;
         return sniNames.Count > 0 && site.Domains.Count > 1 ? PerNameSni(rp, sniNames) : rp;
     }
 
@@ -1232,6 +1235,10 @@ public static partial class CaddyConfigGenerator
         LoadBalancingPolicy.First => "first",
         LoadBalancingPolicy.Cookie => "cookie",
         LoadBalancingPolicy.UriHash => "uri_hash",
+        LoadBalancingPolicy.RandomChoose => "random_choose",
+        LoadBalancingPolicy.WeightedRoundRobin => "weighted_round_robin",
+        LoadBalancingPolicy.Header => "header",
+        LoadBalancingPolicy.Query => "query",
         _ => "round_robin",
     };
 

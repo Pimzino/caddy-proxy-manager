@@ -97,6 +97,7 @@ public sealed partial class CaddyConfigService(
             EndpointGuard = Validation.LocalEndpointGuard.Create(settings, store.GetSettings<UiSettings>(), includeUi: false),
             DnsProviderSecrets = plain.DnsProviderSecrets,
             StorageSecrets = plain.Storage,
+            ForwardProxyPasswords = SettingsSecrets.ForwardProxyPasswords(hosts, secrets),
         };
         var result = CaddyConfigGenerator.Generate(input);
         result.Warnings.InsertRange(0, extraWarnings);
@@ -106,8 +107,7 @@ public sealed partial class CaddyConfigService(
     /// <summary>Custom certificates used by enabled hosts whose files cannot be read.</summary>
     private HashSet<string> UnavailableCertificates(List<SiteHost> hosts, List<Certificate> certs)
     {
-        var used = hosts.Where(h => h.Enabled && h.Tls == TlsMode.Custom && h.CertificateId is not null)
-            .Select(h => h.CertificateId!).ToHashSet();
+        var used = hosts.Where(h => h.Enabled).SelectMany(h => h.UsedCertificateIds()).ToHashSet();
         var result = new HashSet<string>();
         foreach (var c in certs.Where(c => used.Contains(c.Id)))
         {

@@ -31,6 +31,7 @@ import { upstreamUrl } from '@/lib/format';
 import NotFoundPage from '@/pages/NotFoundPage';
 import { HostEditor } from './HostEditor';
 import { HOST_KINDS, kindMeta, newHost, toFields } from './hostModel';
+import { withoutStoredPassword } from './upstreamOptions';
 
 type EditorState = { host?: SiteHost; initial: SiteHostFields; readOnly: boolean } | null;
 
@@ -88,8 +89,15 @@ function HostsList({ kind }: { kind: HostKind }) {
 
   const openNew = () => setEditor({ initial: newHost(kind), readOnly: false });
   const openEdit = (h: SiteHost) => setEditor({ host: h, initial: toFields(h), readOnly: !canOperate });
-  const duplicate = (h: SiteHost) =>
-    setEditor({ initial: { ...toFields(h), domains: [], enabled: true }, readOnly: false });
+  const duplicate = (h: SiteHost) => {
+    const fields = toFields(h);
+    const copy = {
+      ...fields,
+      upstreamOptions: withoutStoredPassword(fields.upstreamOptions),
+      locations: fields.locations.map((l) => ({ ...l, upstreamOptions: withoutStoredPassword(l.upstreamOptions) })),
+    };
+    setEditor({ initial: { ...copy, domains: [], enabled: true }, readOnly: false });
+  };
 
   const setEnabled = (h: SiteHost, enabled: boolean) =>
     toggle.mutate(

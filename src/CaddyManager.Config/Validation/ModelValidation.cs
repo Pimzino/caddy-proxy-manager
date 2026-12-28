@@ -56,6 +56,7 @@ public static partial class ModelValidation
         h.RootPath = h.RootPath?.Trim();
         h.ResponseContentType = string.IsNullOrWhiteSpace(h.ResponseContentType) ? "text/plain; charset=utf-8" : h.ResponseContentType.Trim();
         if (h.Tls != TlsMode.Custom) h.CertificateId = null;
+        NormalizeProxyOptions(h);
         if (h.Tls != TlsMode.Acme) h.AcmeChallenge = HostAcmeChallenge.Default;
     }
 
@@ -108,7 +109,7 @@ public static partial class ModelValidation
         switch (h.Kind)
         {
             case HostKind.Proxy:
-                ValidateUpstreams(v, "upstreams", h.Upstreams, required: true);
+                ValidateUpstreams(v, "upstreams", h.Upstreams, required: h.UpstreamOptions?.Dynamic is null);
                 var paths = new HashSet<string>(StringComparer.Ordinal);
                 for (var i = 0; i < h.Locations.Count; i++)
                 {
@@ -124,7 +125,7 @@ public static partial class ModelValidation
                         if (!paths.Add(l.Path)) v.Add($"locations[{i}].path", $"Location '{l.Path}' is defined more than once.");
                         if (l.Path.Contains('*') || l.Path.Contains(' ')) v.Add($"locations[{i}].path", "Location paths may not contain '*' or spaces.");
                     }
-                    ValidateUpstreams(v, $"locations[{i}].upstreams", l.Upstreams, required: true);
+                    ValidateUpstreams(v, $"locations[{i}].upstreams", l.Upstreams, required: l.UpstreamOptions?.Dynamic is null);
                 }
                 if (h.HealthCheck.Enabled)
                 {
@@ -136,6 +137,7 @@ public static partial class ModelValidation
                     if (h.HealthCheck.ExpectStatus is not (>= 0 and <= 5) and not (>= 100 and <= 599))
                         v.Add("healthCheck.expectStatus", "Expected status must be 0 (any 2xx), a class 1-5 (e.g. 3 = any 3xx) or a code 100-599.");
                 }
+                ValidateProxyOptions(v, h, store);
                 if (HasCrLf(h.UpstreamHostHeader)) v.Add("upstreamHostHeader", "Host header may not contain line breaks.");
                 if (h.UpstreamNtlm && h.AccessListId is not null
                     && store.Col<AccessList>().FindById(h.AccessListId) is { } ntlmList && ntlmList.Users.Count > 0)

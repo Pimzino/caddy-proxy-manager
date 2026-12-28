@@ -42,6 +42,7 @@ import {
   type HostTab,
 } from './hostModel';
 import { UpstreamList } from './UpstreamList';
+import { HealthCheckDetails, PassiveCheckOptions, PolicyFields, RetryOptions, UpstreamOptionsEditor } from './UpstreamOptionsEditor';
 
 export interface HostEditorProps {
   open: boolean;
@@ -308,7 +309,9 @@ function DetailsTab({
   hostHeaderMode: HostHeaderMode;
   setHostHeaderMode: (m: HostHeaderMode) => void;
 }) {
-  const anyHttps = form.upstreams.some((u) => u.scheme === 'https');
+  const dynamic = form.upstreamOptions?.dynamic;
+  const anyHttps = dynamic ? dynamic.scheme === 'https' : form.upstreams.some((u) => u.scheme === 'https');
+  const several = form.upstreams.length > 1 || !!dynamic;
   return (
     <div className="flex flex-col gap-6">
       <Section title="Domains">
@@ -337,13 +340,13 @@ function DetailsTab({
       {kind === 'proxy' && (
         <>
           <Section title="Upstream servers" description="Requests are forwarded to these backends. Paste a URL like https://10.0.0.5:8443 into the host field to fill all columns.">
-            <UpstreamList value={form.upstreams} onChange={(v) => set('upstreams', v)} errors={errors} prefix="upstreams" />
-            {form.upstreams.length > 1 && (
+            <UpstreamList value={form.upstreams} onChange={(v) => set('upstreams', v)} errors={errors} prefix="upstreams" weights={form.loadBalancing === 'weightedRoundRobin'} />
+            {several && (
               <Field
                 label="Load balancing"
                 className="max-w-sm"
                 hint={
-                  ['first', 'ipHash', 'uriHash', 'cookie'].includes(form.loadBalancing) && !form.healthCheck.enabled
+                  ['first', 'ipHash', 'uriHash', 'cookie', 'header', 'query'].includes(form.loadBalancing) && !form.healthCheck.enabled && !form.passiveHealthCheck?.enabled
                     ? 'With this policy a backend that is down keeps getting its share of requests unless the active health check (below) is on.'
                     : 'Round robin and least connections retry a request on the next backend when one cannot be reached.'
                 }
@@ -357,6 +360,7 @@ function DetailsTab({
                 </Select>
               </Field>
             )}
+            {several && <PolicyFields form={form} set={set} errors={errors} />}
             {anyHttps && (
               <SwitchField
                 label="Skip upstream certificate verification"
@@ -397,7 +401,7 @@ function DetailsTab({
             title="Active health check"
             description={
               form.upstreams.length > 1
-                ? 'Caddy probes each upstream and stops sending traffic to failing ones. Without it, an upstream is taken out of rotation for 30 s after a failed request (passive check) and the others take over.'
+                ? 'Caddy probes each upstream and stops sending traffic to failing ones. Without it, an upstream that is down stays in rotation; most requests are then retried on another one.'
                 : 'Caddy probes the upstream on a schedule; while the check fails the host answers 503. Without a check this upstream is shown as “not monitored”: a single upstream is never taken offline because of failed requests, since there is nothing to fail over to.'
             }
           >
@@ -406,6 +410,7 @@ function DetailsTab({
               checked={form.healthCheck.enabled}
               onChange={(v) => set('healthCheck', { ...form.healthCheck, enabled: v })}
             />
+            {errors['healthCheck.enabled'] && <p className="text-xs text-danger" role="alert">{errors['healthCheck.enabled']}</p>}
             {form.healthCheck.enabled && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Path" error={errors['healthCheck.path']}>
@@ -437,6 +442,21 @@ function DetailsTab({
                 </Field>
               </div>
             )}
+            {form.healthCheck.enabled && <HealthCheckDetails form={form} set={set} errors={errors} />}
+          </Section>
+          <Section title="Advanced upstream options" description="Everything here is optional; empty fields use Caddy's defaults. The options apply to the upstream servers above. Locations have their own.">
+            <div className="flex flex-col gap-2">
+              <RetryOptions form={form} set={set} errors={errors} several={several} />
+              <PassiveCheckOptions form={form} set={set} errors={errors} />
+              <UpstreamOptionsEditor
+                value={form.upstreamOptions}
+                onChange={(v) => set('upstreamOptions', v)}
+                upstreams={form.upstreams}
+                insecure={form.upstreamTlsInsecure}
+                errors={errors}
+                prefix="upstreamOptions"
+              />
+            </div>
           </Section>
         </>
       )}
@@ -999,6 +1019,7 @@ function LocationsTab({ form, set, errors }: { form: SiteHostFields; set: Setter
               onChange={(v) => update(i, { upstreams: v })}
               errors={errors}
               prefix={`locations.${i}.upstreams`}
+              weights={form.loadBalancing === 'weightedRoundRobin'}
             />
             {loc.urlPattern == null && (
               <SwitchField
@@ -1008,13 +1029,21 @@ function LocationsTab({ form, set, errors }: { form: SiteHostFields; set: Setter
                 onChange={(v) => update(i, { stripPrefix: v })}
               />
             )}
-            {loc.upstreams.some((u) => u.scheme === 'https') && (
+            {(loc.upstreamOptions?.dynamic ? loc.upstreamOptions.dynamic.scheme === 'https' : loc.upstreams.some((u) => u.scheme === 'https')) && (
               <SwitchField
                 label="Skip upstream certificate verification"
                 checked={loc.upstreamTlsInsecure}
                 onChange={(v) => update(i, { upstreamTlsInsecure: v })}
               />
             )}
+            <UpstreamOptionsEditor
+              value={loc.upstreamOptions}
+              onChange={(v) => update(i, { upstreamOptions: v })}
+              upstreams={loc.upstreams}
+              insecure={loc.upstreamTlsInsecure}
+              errors={errors}
+              prefix={`locations.${i}.upstreamOptions`}
+            />
           </div>
         </div>
       ))}

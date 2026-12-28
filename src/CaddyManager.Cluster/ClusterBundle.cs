@@ -38,10 +38,21 @@ public static class ClusterBundle
     {
         var warnings = new List<string>();
         var o = JsonDefaults.Storage;
+        var hosts = store.Col<SiteHost>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal).ToList();
+        foreach (var h in hosts)
+            foreach (var options in h.AllUpstreamOptions().Where(x => x.HasForwardProxyPassword))
+            {
+                // Like the settings' secrets: plain text inside the encrypted envelope, protected again by the node.
+                try { options.ForwardProxyPassword = secrets.Unprotect(options.ForwardProxyPasswordProtected!); }
+                catch (CryptographicException)
+                {
+                    warnings.Add($"The forward proxy password of host '{h.Domains.FirstOrDefault() ?? h.Id}' could not be decrypted on the primary and was not replicated; enter it again.");
+                }
+            }
         var bundle = new JsonObject
         {
             ["v"] = Version,
-            ["hosts"] = Array(store.Col<SiteHost>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
+            ["hosts"] = Array(hosts, o),
             ["streams"] = Array(store.Col<StreamHost>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
             ["accessLists"] = Array(store.Col<AccessList>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
         };
