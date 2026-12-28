@@ -269,6 +269,8 @@ public static class CaddyfileImporter
                 return true;
             case "vars" when h.Count == 2 && LogLevel(h) is { } level:
                 return AddLogLevel(d, ["*"], level);
+            case "timeouts":
+                return TryTimeouts(h, d);
             case "encode":
                 d.Compression = true;
                 return true;
@@ -308,6 +310,33 @@ public static class CaddyfileImporter
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// "timeouts" directive (Caddy v2.11.6) for the whole site → the host's idle timeouts, minimum rates and write size.
+    /// False (kept as an advanced route) when a value has no field of its own: part of a second or a KiB, or out of range.
+    /// </summary>
+    private static bool TryTimeouts(JsonObject h, SiteHost d)
+    {
+        if (h.Any(p => p.Key is not ("handler" or "read_timeout" or "read_min_rate" or "write_timeout" or "write_min_rate" or "max_write_chunk"))) return false;
+        var ok = true;
+        int? Read(string key, long unit, int max)
+        {
+            if (h[key] is null) return null;
+            if (h[key] is JsonValue v && v.TryGetValue<long>(out var n) && n > 0 && n % unit == 0 && n / unit <= max) return (int)(n / unit);
+            ok = false;
+            return null;
+        }
+        var read = Read("read_timeout", 1_000_000_000, CaddyConfigGenerator.MaxIdleTimeoutSeconds);
+        var readRate = Read("read_min_rate", 1, CaddyConfigGenerator.MaxMinRateBytes);
+        var write = Read("write_timeout", 1_000_000_000, CaddyConfigGenerator.MaxIdleTimeoutSeconds);
+        var writeRate = Read("write_min_rate", 1, CaddyConfigGenerator.MaxMinRateBytes);
+        var chunk = Read("max_write_chunk", 1024, CaddyConfigGenerator.MaxWriteChunkKb);
+        // Caddy ignores a rate or a chunk size without the timeout of its direction; the host's fields would apply it.
+        if (!ok || (readRate is not null && read is null) || ((writeRate ?? chunk) is not null && write is null)) return false;
+        (d.ReadIdleTimeoutSeconds, d.ReadMinRateBytes) = (read, readRate);
+        (d.WriteIdleTimeoutSeconds, d.WriteMinRateBytes, d.MaxWriteChunkKb) = (write, writeRate, chunk);
+        return true;
     }
 
     private static bool TryStaticResponse(JsonObject h, SiteState site, ImportContext ctx)
@@ -367,6 +396,20 @@ public static class CaddyfileImporter
         if (m["path"] is JsonArray levelPaths && handle.Count == 1 && handle[0] is JsonObject vars && Str(vars["handler"]) == "vars" &&
             vars.Count == 2 && LogLevel(vars) is { } level && levelPaths.Select(Str).ToList() is var ps && ps.All(x => x is not null))
             return AddLogLevel(site.Host, ps!, level);
+
+        // url_pattern + reverse_proxy → URL pattern location. A base_url has no field; the pattern can carry the origin.
+        if (m["url_pattern"] is JsonObject up && up.All(p => p.Key is "pattern" or "ignore_case") && Str(up["pattern"]) is { } pattern
+            && CaddyConfigGenerator.UrlPatternError(pattern) is null && Flatten([new JsonObject { ["handle"] = handle.DeepClone() }]).ToList() is [{ } only]
+            && only["match"] is null && only["handle"] is JsonArray { Count: 1 } single && single[0] is JsonObject upProxy && Str(upProxy["handler"]) == "reverse_proxy"
+            && upProxy.All(k => k.Key is "handler" or "upstreams" or "transport") && TryReverseProxy(upProxy, site.Label, ctx, out var upParsed) && !upParsed.Ntlm)
+        {
+            site.Locations.Add((new ProxyLocation
+            {
+                UrlPattern = pattern, UrlPatternIgnoreCase = up["ignore_case"] is JsonValue ic && ic.GetValueKind() == JsonValueKind.True,
+                Upstreams = upParsed.Upstreams, UpstreamTlsInsecure = upParsed.Insecure,
+            }, r));
+            return true;
+        }
 
         // path prefix + (strip) + reverse_proxy → location
         if (m["path"] is JsonArray paths && paths.Count == 1 && Str(paths[0]) is { } p && p.StartsWith('/') && p.EndsWith("/*", StringComparison.Ordinal) && !p[..^2].Contains('*'))
@@ -523,7 +566,9 @@ public static class CaddyfileImporter
             }
         }
 
-        foreach (var key in rp.Select(x => x.Key).Where(k => k is not ("handler" or "upstreams" or "transport" or "load_balancing" or "health_checks" or "headers")))
+        if (Str(rp["proxy_status_name"]) is { } statusName)
+            ctx.Warn($"'{label}': proxy_status_name '{statusName}' is not imported; it is one setting for all hosts: Settings > Caddy > Proxy-Status name.");
+        foreach (var key in rp.Select(x => x.Key).Where(k => k is not ("proxy_status_name" or "handler" or "upstreams" or "transport" or "load_balancing" or "health_checks" or "headers")))
             ctx.Warn($"'{label}': reverse_proxy option '{key}' is not supported and was ignored.");
 
         parts = new ProxyParts(upstreams, insecure, ntlm, policy, health, requestHeaders, hostHeader, responseHeaders);
@@ -616,6 +661,11 @@ public static class CaddyfileImporter
                         foreach (var tag in (f["tags"] as JsonArray)?.Select(Str).Where(t => t is not null) ?? [])
                             info.LoadFiles[tag!] = entry;
                     }
+                }
+                else if (kind == "automate" && value is JsonArray names)
+                {
+                    ctx.Warn($"The certificates the Caddyfile manages by name ({string.Join(", ", names.Select(Str))}; tls_automate_names or force_automate) are not imported. For names that no host serves, add them under Settings > Caddy > Certificates without a site.");
+                    ctx.Unmapped.Add($"(tls certificates) {kind}: {Compact(value)}");
                 }
                 else
                 {

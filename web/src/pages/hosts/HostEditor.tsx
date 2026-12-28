@@ -261,6 +261,9 @@ function HostEditorInner({ onClose, kind, host, initial, readOnly }: HostEditorP
                 droppedRoutes={droppedRoutes}
                 globalReadIdle={caddySettings.data?.readIdleTimeoutSeconds ?? 60}
                 globalWriteIdle={caddySettings.data?.writeIdleTimeoutSeconds ?? 60}
+                globalReadRate={caddySettings.data?.readMinRateBytes ?? 0}
+                globalWriteRate={caddySettings.data?.writeMinRateBytes ?? 0}
+                globalWriteChunk={caddySettings.data?.maxWriteChunkKb ?? 64}
               />
             </TabPanel>
           </fieldset>
@@ -1100,6 +1103,9 @@ function AdvancedTab({
   droppedRoutes,
   globalReadIdle,
   globalWriteIdle,
+  globalReadRate,
+  globalWriteRate,
+  globalWriteChunk,
 }: {
   form: SiteHostFields;
   set: Setter;
@@ -1107,6 +1113,10 @@ function AdvancedTab({
   /** The idle timeouts from Settings › Caddy (or Caddy's 60 s), shown as placeholders. */
   globalReadIdle: number;
   globalWriteIdle: number;
+  /** The minimum rates (0 = none) and largest write from Settings › Caddy, shown as placeholders. */
+  globalReadRate: number;
+  globalWriteRate: number;
+  globalWriteChunk: number;
   /** Not an administrator: raw routes are shown read-only. */
   locked: boolean;
   /** Duplicating a host with custom routes as a non-admin: the routes are not copied. */
@@ -1137,8 +1147,8 @@ function AdvancedTab({
         {form.accessLog && <AccessLogLevelRules form={form} set={set} errors={errors} />}
       </Section>
       <Section
-        title="Idle timeouts"
-        description="For this host only. Empty fields use the timeouts from Settings › Caddy. Needs Caddy v2.11.6 or later."
+        title="Idle timeouts and transfer limits"
+        description="For this host only. Empty fields use the values from Settings › Caddy. Needs Caddy v2.11.6 or later."
       >
         <div className="grid items-start gap-4 sm:grid-cols-2">
           <Field
@@ -1165,6 +1175,43 @@ function AdvancedTab({
               placeholder={String(globalWriteIdle)}
               value={form.writeIdleTimeoutSeconds}
               onValueChange={(v) => set('writeIdleTimeoutSeconds', Number.isNaN(v) ? null : v)}
+            />
+          </Field>
+          <Field
+            label="Minimum upload rate (bytes/s)"
+            error={errors.readMinRateBytes}
+            hint="An upload slower than this on average is aborted. 0: no minimum for this host."
+          >
+            <NumberInput
+              min={0}
+              placeholder={String(globalReadRate)}
+              value={form.readMinRateBytes}
+              onValueChange={(v) => set('readMinRateBytes', Number.isNaN(v) ? null : v)}
+            />
+          </Field>
+          <Field
+            label="Minimum download rate (bytes/s)"
+            error={errors.writeMinRateBytes}
+            hint="A response the client reads slower than this on average is aborted. 0: no minimum for this host."
+          >
+            <NumberInput
+              min={0}
+              placeholder={String(globalWriteRate)}
+              value={form.writeMinRateBytes}
+              onValueChange={(v) => set('writeMinRateBytes', Number.isNaN(v) ? null : v)}
+            />
+          </Field>
+          <Field
+            label="Largest write (KiB)"
+            error={errors.maxWriteChunkKb}
+            hint="How much is sent in one go. Each write must finish within the download idle timeout."
+          >
+            <NumberInput
+              min={1}
+              max={16384}
+              placeholder={String(globalWriteChunk)}
+              value={form.maxWriteChunkKb}
+              onValueChange={(v) => set('maxWriteChunkKb', Number.isNaN(v) ? null : v)}
             />
           </Field>
         </div>

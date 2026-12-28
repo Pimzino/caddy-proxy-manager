@@ -93,10 +93,11 @@ Limits that Caddy applies to every request on every site, and the request header
 | Download idle timeout (seconds) | empty (60) | How long a client may stop reading a response before Caddy aborts it. `1` to `3600`. |
 | Minimum upload rate (bytes/s) | empty | An upload that is slower than this on average is aborted. Empty means no minimum. |
 | Minimum download rate (bytes/s) | empty | A response that the client reads slower than this on average is aborted. Empty means no minimum. |
+| Largest write (KiB) | empty (64) | How much Caddy sends to a client in one go. `1` to `16384`. See [Largest write](#largest-write). |
 | Request headers to keep | empty | Request headers with an underscore or a dot in their name that Caddy passes on instead of removing. |
 | Proxy-Status name | empty | A name for this server in the `Proxy-Status` response header. See [Proxy-Status name](#proxy-status-name). |
 
-The defaults are those of Caddy `v2.11.6` and later. Older Caddy versions accept request headers up to 1 MiB, have no idle timeouts and remove only headers with an underscore. The idle timeouts, the minimum rates and **Request headers to keep** need Caddy `v2.11.6` or later: with an older Caddy they are not applied, and saving shows a warning.
+The defaults are those of Caddy `v2.11.6` and later. Older Caddy versions accept request headers up to 1 MiB, have no idle timeouts and remove only headers with an underscore. The idle timeouts, the minimum rates, the largest write and **Request headers to keep** need Caddy `v2.11.6` or later: with an older Caddy they are not applied, and saving shows a warning.
 
 ### Request header size
 
@@ -111,6 +112,12 @@ A request whose request line and headers are larger than the limit gets `431 Req
 ### Minimum transfer rates
 
 An idle timeout does not stop a client that sends or reads a few bytes just often enough never to be idle. **Minimum upload rate (bytes/s)** and **Minimum download rate (bytes/s)** close that gap: the transfer must keep up with the rate on average, counted from its start, with the idle timeout as a head start. For example, with an upload idle timeout of 60 seconds and a minimum upload rate of `1000`, an upload of 1 MB must finish within about 60 + 1,000 seconds. An upload that falls behind is aborted and logged with status `499`. Leave the fields empty unless slow clients are tying up your backends; a rate that is too high cuts off users on slow connections.
+
+A host can have its own rates on the **Advanced** tab of the host editor. See [Host options](host-options.md#idle-timeouts).
+
+### Largest write
+
+Caddy sends large files in pieces, and each piece must reach the client within the download idle timeout. With the default of 64 KiB and 60 seconds, a client can read as slowly as about 1 KiB per second. With a short download idle timeout, a slow client can miss that although it never stops reading: enter a smaller **Largest write (KiB)** to let it finish. A larger value cuts slow clients off sooner. A host can have its own value.
 
 ### Request headers to keep
 

@@ -73,6 +73,7 @@ Managed mode produces one Caddy JSON document:
   - `Tls=None` → domains added to `automatic_https.skip` and served on an HTTP-only listener (`:HttpPort`), no redirect.
   - `ForceHttps=false` with TLS → add domains to `automatic_https.disable_redirects`-equivalent by generating explicit HTTP routes for those domains (serve on both).
   - `Tls=Acme` → automation policy with issuers from settings (`acme` with `ca` directory URL for LE/LE-staging/ZeroSSL/custom, `email`, `external_account` for EAB, challenge toggles; LE default also falls back to ZeroSSL only if configured).
+  - `CaddySettings.CertificateNames` (names without a site) → `apps.tls.certificates.automate` plus the ACME (default challenge; wildcards DNS) or internal policy; names a host already has a policy for only go into `automate`, names of Custom hosts are skipped with a warning.
   - `Tls=Internal` → automation policy `{ subjects: domains, issuers: [{ module: "internal" }] }`.
   - `Tls=Custom` → `apps.tls.certificates.load_files[] = { certificate, key, tags: ["cpm-<certId>"] }`, connection policy `{ match: { sni: domains }, certificate_selection: { any_tag: ["cpm-<certId>"] } }`, domains in `automatic_https.skip_certificates`. Put SNI-specific connection policies before a final catch-all `{}` policy.
 - Default site (unknown Host): catch-all final route per `DefaultSite` (404 static_response / `abort` / redirect / Caddy welcome text).

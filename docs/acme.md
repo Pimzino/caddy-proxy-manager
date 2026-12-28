@@ -39,6 +39,24 @@ Open **Settings › Caddy**. The **Certificates (ACME)** section applies to ever
 | EAB HMAC key | Not set | The secret part of the external account binding. Write-only. |
 | Disable HTTP-01 challenge | Off | Turn on when port 80 is not reachable from the Internet. |
 | Disable TLS-ALPN-01 challenge | Off | Turn on when port 443 is behind a TLS-terminating load balancer. |
+| Certificates without a site | Empty | Names that get a certificate although no host serves them. See [Certificates without a site](#certificates-without-a-site). |
+
+### Certificates without a site
+
+Caddy can obtain and renew certificates for names that none of your hosts serves, for example `mail.example.com` for a
+mail server that reads the certificate files. Enter each name under **Certificates without a site** and save.
+
+- The name uses the certificate authority and the default challenge set on this page. The usual requirements apply: with
+  HTTP-01 / TLS-ALPN-01 the name must point to this server. A wildcard name uses DNS-01 and needs a DNS provider.
+- Names that no public CA certifies get a certificate from Caddy's internal CA: `localhost`, names ending in `.local`,
+  `.internal`, `.localhost` or `.home.arpa`, private IP addresses, and names without a dot (those only when no custom CA
+  is selected).
+- Caddy does not serve the name: visitors get the answer for [unknown hosts](caddy-settings.md#unknown-hosts).
+- A name that a wildcard host covers, such as `a.example.com` next to a host `*.example.com`, gets its own certificate.
+- A name that an enabled host serves with a custom certificate is skipped, and saving shows a warning.
+
+With the default storage, the certificate and key are in
+`C:\ProgramData\CaddyProxyManager\caddy\data\certificates\<CA>\<name>`. Only SYSTEM and Administrators can read that folder.
 
 ### Certificate authorities
 
