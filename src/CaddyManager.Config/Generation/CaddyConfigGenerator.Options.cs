@@ -140,12 +140,14 @@ public static partial class CaddyConfigGenerator
 
     /// <summary>
     /// Issuance policies in the order Caddy must see them. Caddy uses the first policy with a subject that matches, and
-    /// "*.example.com" matches www.example.com too, so with per-host variants every exact name comes before the wildcards.
+    /// "*.example.com" matches www.example.com too, so every exact name comes before the wildcards when there are per-host
+    /// variants or a wildcard of an earlier policy covers it (www.example.com with ACME got a certificate of the internal CA
+    /// when another host serves *.example.com with it).
     /// </summary>
     private static JsonArray OrderPolicies(List<(JsonObject Policy, IssueVariant Variant)> policies)
     {
         var ordered = policies.Select(p => p.Policy);
-        if (policies.Any(p => !p.Variant.IsDefault))
+        if (policies.Any(p => !p.Variant.IsDefault) || HiddenByWildcard(policies.ConvertAll(p => p.Policy)))
         {
             var exact = new List<JsonObject>();
             var wildcard = new List<JsonObject>();
@@ -165,6 +167,19 @@ public static partial class CaddyConfigGenerator
         var arr = new JsonArray();
         foreach (var p in ordered) arr.Add(p);
         return arr;
+    }
+
+    /// <summary>True when an exact name of a policy matches a wildcard of an earlier one, so Caddy would use the wrong issuer.</summary>
+    private static bool HiddenByWildcard(List<JsonObject> policies)
+    {
+        var wildcards = new List<string>();
+        foreach (var policy in policies)
+        {
+            var subjects = policy["subjects"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+            if (subjects.Any(d => !IsWildcard(d) && wildcards.Any(w => CoveredByWildcard(d, w)))) return true;
+            wildcards.AddRange(subjects.Where(IsWildcard));
+        }
+        return false;
     }
 
     private static JsonObject InternalIssuer(CaddySettings s)

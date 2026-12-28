@@ -44,6 +44,30 @@ public sealed class TlsOptionsE2ETests
         return new Session(ssl.SslProtocol, ssl.NegotiatedCipherSuite, ssl.NegotiatedApplicationProtocol.ToString(), X509CertificateLoader.LoadCertificate(ssl.RemoteCertificate!.GetRawCertData()));
     }
 
+    /// <summary>
+    /// "*.w.test" with the internal CA and "www.w.test" with ACME: Caddy uses the first issuance policy that matches, so
+    /// the internal CA issued www.w.test's certificate as long as its policy came first.
+    /// </summary>
+    [Fact]
+    public async Task Acme_host_under_an_internal_wildcard_asks_its_own_ca()
+    {
+        var closed = Net.FreeTcpPort();
+        using var c = new LiveCaddy(s =>
+        {
+            s.AcmeCa = AcmeCa.Custom;
+            s.CustomAcmeDirectory = $"https://127.0.0.1:{closed}/acme/directory";
+        });
+        c.Add(Reply("*.w.test"));
+        c.Add(Reply("www.w.test", TlsMode.Acme));
+        await c.StartAsync();
+        await c.ApplyAsync();
+        Assert.True(await Wait.For(() => Task.FromResult(Lines("www.w.test").Any(l => l.Contains($"127.0.0.1:{closed}"))), TimeSpan.FromSeconds(30)),
+            "Caddy never contacted the ACME CA for www.w.test:\n" + string.Join("\n", Lines("www.w.test")));
+        Assert.DoesNotContain(Lines("www.w.test"), l => l.Contains("certificate obtained successfully"));
+
+        IEnumerable<string> Lines(string name) => c.ProcessLog().Split('\n').Where(l => l.Contains(name));
+    }
+
     private static async Task ReadyAsync(LiveCaddy c, params string[] names)
     {
         foreach (var n in names)
