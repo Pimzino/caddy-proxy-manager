@@ -23,6 +23,7 @@ internal static class SettingsEndpoints
         ("redisPassword", "hasRedisPassword", "redisPasswordProtected"),
         ("redisEncryptionKey", "hasRedisEncryptionKey", "redisEncryptionKeyProtected"),
         ("storageJson", "hasStorageJson", "storageJsonProtected"),
+        ("tracingHeaders", "hasTracingHeaders", "tracingHeadersProtected"),
     ];
 
     private const string DnsSecretsInput = "dnsProviderSecrets";
@@ -92,6 +93,13 @@ internal static class SettingsEndpoints
 
         var ui = store.GetSettings<UiSettings>();
         if (ModelValidation.Validate(next, merged.Plain.AcmeIssuerJson, ui) is { } problem) return PreparedChange.Stop(problem);
+        if (OptionsValidation.TracingHeadersError(merged.Plain.TracingHeaders) is { } headersError)
+            return PreparedChange.Stop(ApiResults.BadRequest(headersError, new Dictionary<string, string[]> { ["tracingHeaders"] = [headersError] }));
+        if (HostsNeedingPermission(store, next) is { Count: > 0 } onDemand)
+        {
+            var message = $"These hosts obtain certificates on demand and need the permission URL: {string.Join(", ", onDemand)}.";
+            return PreparedChange.Stop(ApiResults.BadRequest(message, new Dictionary<string, string[]> { ["tls.onDemandPermissionUrl"] = [message] }));
+        }
         var storageChanged = StorageChanged(previous, next, merged.SecretInputs);
         IReadOnlyCollection<string>? modules = null;
         try
@@ -149,6 +157,9 @@ internal static class SettingsEndpoints
                 return Results.Ok(new { item = ToWire(next, secrets, isAdmin: true), apply = apply.WithWarnings(warnings) });
             });
     }
+
+    private static List<string> HostsNeedingPermission(IStore store, CaddySettings next) => next.Tls.OnDemandPermissionUrl is not null ? []
+        : store.Col<SiteHost>().FindAll().Where(h => h is { Enabled: true, TlsOptions.OnDemand: true }).Select(h => h.Domains.FirstOrDefault() ?? h.Id).ToList();
 
     /// <summary>
     /// For every enabled static host whose root the new settings make unservable on this server (a new shared storage
@@ -213,6 +224,7 @@ internal static class SettingsEndpoints
         "redisPasswordProtected" => s.RedisPasswordProtected,
         "redisEncryptionKeyProtected" => s.RedisEncryptionKeyProtected,
         "storageJsonProtected" => s.StorageJsonProtected,
+        "tracingHeadersProtected" => s.TracingHeadersProtected,
         _ => null,
     };
 
@@ -225,6 +237,7 @@ internal static class SettingsEndpoints
             case "redisPasswordProtected": s.RedisPasswordProtected = value; break;
             case "redisEncryptionKeyProtected": s.RedisEncryptionKeyProtected = value; break;
             case "storageJsonProtected": s.StorageJsonProtected = value; break;
+            case "tracingHeadersProtected": s.TracingHeadersProtected = value; break;
         }
     }
 
@@ -290,6 +303,7 @@ internal static class SettingsEndpoints
                 "acmeIssuerJson" => plain.AcmeIssuerJson,
                 "redisPassword" => plain.RedisPassword,
                 "redisEncryptionKey" => plain.RedisEncryptionKey,
+                "tracingHeaders" => plain.TracingHeaders,
                 _ => plain.StorageJson,
             };
             // Re-sending the stored value is not a change (a managed node must accept it; the audit must not list it).
@@ -303,6 +317,7 @@ internal static class SettingsEndpoints
                 "redisPassword" => plain with { RedisPassword = value },
                 "redisEncryptionKey" => plain with { RedisEncryptionKey = value },
                 "storageJson" => plain with { StorageJson = value },
+                "tracingHeaders" => plain with { TracingHeaders = value },
                 _ => plain,
             };
         }
@@ -355,6 +370,7 @@ internal static class SettingsEndpoints
         next.ProxyStatusName = string.IsNullOrWhiteSpace(next.ProxyStatusName) ? null : next.ProxyStatusName.Trim();
         next.KeptRequestHeaders = (next.KeptRequestHeaders ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         next.CertificateNames = (next.CertificateNames ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => NetUtil.NormalizeDomain(x) ?? x.Trim()).Distinct().ToList();
+        OptionsValidation.Normalize(next);
         next.AcmeEmail = next.AcmeEmail?.Trim() ?? "";
         next.AdminListen = next.AdminListen?.Trim() ?? "";
         next.LogLevel = next.LogLevel?.Trim().ToLowerInvariant() ?? "info";

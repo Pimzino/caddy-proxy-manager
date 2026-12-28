@@ -75,6 +75,7 @@ public sealed partial class CaddyConfigService(
                 "eabMacKey" => "The stored EAB MAC key could not be decrypted (was the database restored from another server?). Re-enter it under Settings > Caddy.",
                 "acmeIssuerJson" => "The stored ACME issuer JSON (DNS challenge settings) could not be decrypted (was the database restored from another server?). Re-enter it under Settings > Caddy.",
                 "dnsProviderSecrets" => "The stored DNS provider credentials could not be decrypted (was the database restored from another server?). Re-enter them under Settings > Caddy.",
+                "tracingHeaders" => "The stored headers for the OpenTelemetry collector could not be decrypted (was the database restored from another server?). Re-enter them under Settings > Caddy.",
                 _ => $"The stored storage secret '{name}' could not be decrypted (was the database restored from another server?). Re-enter it under Settings > Cluster.",
             });
         }

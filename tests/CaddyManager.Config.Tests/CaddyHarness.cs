@@ -70,6 +70,7 @@ public sealed class ConfigServices : IDisposable
 
     public IStore Store => Env.Store;
     public AppPaths Paths => Env.Paths;
+    public string Protect(string plain) => Provider.GetRequiredService<ISecretProtector>().Protect(plain);
     public CaddyConfigService Config => Provider.GetRequiredService<CaddyConfigService>();
 
     public static void InstallBinary(AppPaths paths, string? source = null)
@@ -94,7 +95,7 @@ public sealed class CaddyProcess : IDisposable
     private readonly Process _p;
     private readonly StringBuilder _output = new();
 
-    public CaddyProcess(AppPaths paths)
+    public CaddyProcess(AppPaths paths, IReadOnlyDictionary<string, string>? environment = null)
     {
         var psi = new ProcessStartInfo(paths.CaddyExe)
         {
@@ -106,6 +107,7 @@ public sealed class CaddyProcess : IDisposable
         foreach (var a in new[] { "run", "--config", paths.CaddyConfigFile }) psi.ArgumentList.Add(a);
         psi.Environment["XDG_DATA_HOME"] = paths.CaddyStorageDir;
         psi.Environment["XDG_CONFIG_HOME"] = Path.Combine(paths.DataDir, "caddy", "config");
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>()) psi.Environment[name] = value;
         _p = new Process { StartInfo = psi };
         _p.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (_output) _output.AppendLine(e.Data); };
         _p.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (_output) _output.AppendLine(e.Data); };

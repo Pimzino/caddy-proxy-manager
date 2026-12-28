@@ -22,6 +22,7 @@ export function caddySettingsInput(s: CaddySettings): CaddySettingsInput {
     hasRedisPassword: _p,
     hasRedisEncryptionKey: _k,
     hasStorageJson: _j,
+    hasTracingHeaders: _t,
     ...rest
   } = s;
   // The API omits null values; keep the field explicit so clearing it is sent as null.

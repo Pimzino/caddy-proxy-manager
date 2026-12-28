@@ -1,0 +1,2003 @@
+{
+  "admin": {
+    "listen": "127.0.0.1:2019",
+    "config": {
+      "persist": false
+    }
+  },
+  "logging": {
+    "logs": {
+      "default": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/caddy/caddy.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10
+        },
+        "level": "INFO",
+        "exclude": [
+          "admin.api",
+          "http.log.access"
+        ]
+      },
+      "cpm_admin_api": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/caddy/caddy.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10
+        },
+        "level": "WARN",
+        "include": [
+          "admin.api"
+        ]
+      },
+      "cpm_stats": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/stats/requests.log",
+          "roll_size_mb": 10,
+          "roll_keep": 5,
+          "roll_compression": "none",
+          "mode": "0600"
+        },
+        "encoder": {
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          },
+          "fields": {
+            "request>headers": {
+              "filter": "delete"
+            },
+            "resp_headers": {
+              "filter": "delete"
+            },
+            "request>tls": {
+              "filter": "delete"
+            }
+          }
+        },
+        "level": "DEBUG",
+        "include": [
+          "http.log.access"
+        ]
+      },
+      "cpm_access_h1": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/access/wildcard.example.com.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10,
+          "roll_interval": "168h"
+        },
+        "encoder": {
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          },
+          "fields": {
+            "request>headers>Cookie": {
+              "filter": "cookie",
+              "actions": [
+                {
+                  "type": "hash",
+                  "name": "session"
+                }
+              ]
+            },
+            "resp_headers>Set-Cookie": {
+              "filter": "set_cookie",
+              "actions": [
+                {
+                  "type": "hash",
+                  "name": "session"
+                }
+              ]
+            }
+          }
+        },
+        "level": "INFO",
+        "include": [
+          "http.log.access.cpm_access_h1"
+        ]
+      },
+      "cpm_access_h2": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/access/files.example.com.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10,
+          "roll_interval": "168h"
+        },
+        "encoder": {
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          },
+          "fields": {
+            "request>headers>Cookie": {
+              "filter": "cookie",
+              "actions": [
+                {
+                  "type": "hash",
+                  "name": "session"
+                }
+              ]
+            },
+            "resp_headers>Set-Cookie": {
+              "filter": "set_cookie",
+              "actions": [
+                {
+                  "type": "hash",
+                  "name": "session"
+                }
+              ]
+            }
+          }
+        },
+        "level": "INFO",
+        "include": [
+          "http.log.access.cpm_access_h2"
+        ]
+      }
+    }
+  },
+  "storage": {
+    "module": "file_system",
+    "root": "DATA/caddy/data"
+  },
+  "apps": {
+    "http": {
+      "http_port": 8080,
+      "https_port": 8443,
+      "servers": {
+        "srv0": {
+          "listen": [
+            ":8443"
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "own.example.org"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 90000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404,
+                          "body": "x",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "vars",
+                          "access_logger_names": [
+                            "cpm_access_h1"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "path": [
+                            "/healthz"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "vars",
+                          "log_level": "DEBUG"
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "client_ip": {
+                                    "ranges": [
+                                      "192.0.2.0/24"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "vars": {
+                            "cpm_ip": [
+                              "deny"
+                            ]
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "authentication",
+                          "providers": {
+                            "http_basic": {
+                              "accounts": [
+                                {
+                                  "username": "u",
+                                  "password": "$2a$10$abcdefghijklmnopqrstuv"
+                                }
+                              ],
+                              "hash": {
+                                "algorithm": "bcrypt"
+                              },
+                              "hash_cache": {},
+                              "realm": "Office"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "Host": [
+                                  "{http.request.hostport}"
+                                ]
+                              },
+                              "delete": [
+                                "Authorization"
+                              ]
+                            }
+                          },
+                          "request_buffers": 4096,
+                          "transport": {
+                            "protocol": "http",
+                            "tls": {}
+                          },
+                          "load_balancing": {
+                            "selection_policy": {
+                              "policy": "round_robin"
+                            },
+                            "try_duration": "5s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "10.0.0.8:8080"
+                            },
+                            {
+                              "dial": "10.0.0.9:8443"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "a.custom.example.org",
+                    "10.1.2.3"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 301,
+                          "headers": {
+                            "Location": [
+                              "https://target.example.com{http.request.uri}"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "files.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "vars",
+                          "access_logger_names": [
+                            "cpm_access_h2"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "path_regexp": {
+                            "name": "cpm_hidden",
+                            "pattern": "(?i)(//.|/web/.config[. ]*$)"
+                          },
+                          "not": [
+                            {
+                              "path": [
+                                "/.well-known/*"
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "path_regexp": {
+                            "name": "cpm_hidden_wk",
+                            "pattern": "(?i)^//.well-known/(.*/)?(/.|web/.config[. ]*$)"
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404,
+                          "body": "404 Not Found\n",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "file_server",
+                          "root": "/srv/h2"
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "file_server",
+                          "root": "/srv/h2",
+                          "hide": [
+                            ".*"
+                          ],
+                          "browse": {}
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "*.custom.example.org"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 90000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404,
+                          "body": "x",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "*.files.corp.local"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "vars",
+                          "access_logger_names": [
+                            "cpm_access_h2"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "path_regexp": {
+                            "name": "cpm_hidden",
+                            "pattern": "(?i)(//.|/web/.config[. ]*$)"
+                          },
+                          "not": [
+                            {
+                              "path": [
+                                "/.well-known/*"
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "path_regexp": {
+                            "name": "cpm_hidden_wk",
+                            "pattern": "(?i)^//.well-known/(.*/)?(/.|web/.config[. ]*$)"
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404,
+                          "body": "404 Not Found\n",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "file_server",
+                          "root": "/srv/h2"
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "file_server",
+                          "root": "/srv/h2",
+                          "hide": [
+                            ".*"
+                          ],
+                          "browse": {}
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "*.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "vars",
+                          "access_logger_names": [
+                            "cpm_access_h1"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "path": [
+                            "/healthz"
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "vars",
+                          "log_level": "DEBUG"
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "client_ip": {
+                                    "ranges": [
+                                      "192.0.2.0/24"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "vars": {
+                            "cpm_ip": [
+                              "deny"
+                            ]
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "authentication",
+                          "providers": {
+                            "http_basic": {
+                              "accounts": [
+                                {
+                                  "username": "u",
+                                  "password": "$2a$10$abcdefghijklmnopqrstuv"
+                                }
+                              ],
+                              "hash": {
+                                "algorithm": "bcrypt"
+                              },
+                              "hash_cache": {},
+                              "realm": "Office"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "Host": [
+                                  "{http.request.hostport}"
+                                ]
+                              },
+                              "delete": [
+                                "Authorization"
+                              ]
+                            }
+                          },
+                          "request_buffers": 4096,
+                          "transport": {
+                            "protocol": "http",
+                            "tls": {}
+                          },
+                          "load_balancing": {
+                            "selection_policy": {
+                              "policy": "round_robin"
+                            },
+                            "try_duration": "5s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "10.0.0.8:8080"
+                            },
+                            {
+                              "dial": "10.0.0.9:8443"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "404 Not Found\n",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "tls_connection_policies": [
+            {
+              "match": {
+                "sni": [
+                  "own.example.org"
+                ]
+              },
+              "certificate_selection": {
+                "any_tag": [
+                  "cpm-cert"
+                ]
+              },
+              "protocol_min": "tls1.3"
+            },
+            {
+              "match": {
+                "sni": [
+                  "a.custom.example.org"
+                ]
+              },
+              "protocol_min": "tls1.3"
+            },
+            {
+              "match": {
+                "sni": [
+                  "*.custom.example.org"
+                ]
+              },
+              "certificate_selection": {
+                "any_tag": [
+                  "cpm-cert"
+                ]
+              },
+              "protocol_min": "tls1.3"
+            },
+            {
+              "protocol_min": "tls1.3"
+            }
+          ],
+          "automatic_https": {
+            "disable_redirects": true,
+            "skip": [
+              "plain.example.com"
+            ],
+            "skip_certificates": [
+              "*.custom.example.org",
+              "own.example.org"
+            ],
+            "ignore_loaded_certificates": true
+          },
+          "max_header_bytes": 65536,
+          "read_idle_timeout": "-1s",
+          "write_min_rate": 100,
+          "trusted_proxies": {
+            "source": "static",
+            "ranges": [
+              "10.0.0.0/8"
+            ]
+          },
+          "trusted_proxies_strict": 1,
+          "logs": {
+            "logger_names": {
+              "*.example.com": [
+                "cpm_access_h1"
+              ],
+              "*.files.corp.local": [
+                "cpm_access_h2"
+              ],
+              "example.com": [
+                "cpm_access_h1"
+              ],
+              "files.example.com": [
+                "cpm_access_h2"
+              ]
+            }
+          },
+          "protocols": [
+            "h1",
+            "h2",
+            "h3"
+          ],
+          "allow_0rtt": false,
+          "read_header_timeout": "20s"
+        },
+        "srv1": {
+          "listen": [
+            ":8080"
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "own.example.org"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 90000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "a.custom.example.org",
+                    "10.1.2.3"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "files.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "plain.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404,
+                          "body": "x",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "*.custom.example.org"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 90000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "*.files.corp.local"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "*.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}:8443{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "timeouts",
+                  "read_timeout": 60000000000
+                },
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "404 Not Found\n",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "max_header_bytes": 65536,
+          "read_idle_timeout": "-1s",
+          "write_min_rate": 100,
+          "trusted_proxies": {
+            "source": "static",
+            "ranges": [
+              "10.0.0.0/8"
+            ]
+          },
+          "trusted_proxies_strict": 1,
+          "logs": {
+            "logger_names": {
+              "*.example.com": [
+                "cpm_access_h1"
+              ],
+              "*.files.corp.local": [
+                "cpm_access_h2"
+              ],
+              "example.com": [
+                "cpm_access_h1"
+              ],
+              "files.example.com": [
+                "cpm_access_h2"
+              ]
+            }
+          },
+          "protocols": [
+            "h1"
+          ],
+          "read_header_timeout": "20s"
+        }
+      }
+    },
+    "tls": {
+      "certificates": {
+        "load_files": [
+          {
+            "certificate": "/certs/c.pem",
+            "key": "/certs/k.pem",
+            "tags": [
+              "cpm-cert"
+            ]
+          }
+        ],
+        "automate": [
+          "files.example.com",
+          "mail.example.net",
+          "nas.local"
+        ]
+      },
+      "automation": {
+        "policies": [
+          {
+            "subjects": [
+              "*.files.corp.local",
+              "files.example.com",
+              "nas.local"
+            ],
+            "issuers": [
+              {
+                "module": "internal"
+              }
+            ]
+          },
+          {
+            "subjects": [
+              "10.1.2.3",
+              "a.custom.example.org",
+              "example.com",
+              "mail.example.net"
+            ],
+            "issuers": [
+              {
+                "module": "acme",
+                "ca": "https://acme-v02.api.letsencrypt.org/directory",
+                "email": "admin@example.com",
+                "challenges": {
+                  "http": {
+                    "alternate_port": 8080
+                  },
+                  "tls-alpn": {
+                    "alternate_port": 8443
+                  }
+                }
+              },
+              {
+                "module": "acme",
+                "ca": "https://acme.zerossl.com/v2/DV90",
+                "email": "admin@example.com",
+                "external_account": {
+                  "key_id": "kid",
+                  "mac_key": "mac"
+                },
+                "challenges": {
+                  "http": {
+                    "alternate_port": 8080
+                  },
+                  "tls-alpn": {
+                    "alternate_port": 8443
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "subjects": [
+              "*.example.com"
+            ],
+            "issuers": [
+              {
+                "module": "acme",
+                "ca": "https://acme-v02.api.letsencrypt.org/directory",
+                "email": "admin@example.com",
+                "challenges": {
+                  "dns": {
+                    "provider": {
+                      "name": "cloudflare",
+                      "api_token": "t0ken"
+                    },
+                    "ttl": "60s",
+                    "resolvers": [
+                      "1.1.1.1:53"
+                    ]
+                  }
+                }
+              },
+              {
+                "module": "acme",
+                "ca": "https://acme.zerossl.com/v2/DV90",
+                "email": "admin@example.com",
+                "external_account": {
+                  "key_id": "kid",
+                  "mac_key": "mac"
+                },
+                "challenges": {
+                  "dns": {
+                    "provider": {
+                      "name": "cloudflare",
+                      "api_token": "t0ken"
+                    },
+                    "ttl": "60s",
+                    "resolvers": [
+                      "1.1.1.1:53"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "pki": {
+      "certificate_authorities": {
+        "local": {
+          "install_trust": false
+        }
+      }
+    },
+    "layer4": {
+      "servers": {
+        "s1": {
+          "listen": [
+            "tcp/:5432"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tcp/db:5432"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+Host '*.example.com': upstreams mix http and https; Caddy uses one transport per proxy, so all are contacted over HTTPS.
+{
+  "admin": {
+    "listen": "127.0.0.1:2019",
+    "config": {
+      "persist": false
+    }
+  },
+  "logging": {
+    "logs": {
+      "default": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/caddy/caddy.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10
+        },
+        "level": "INFO",
+        "exclude": [
+          "admin.api"
+        ]
+      },
+      "cpm_admin_api": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/caddy/caddy.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10
+        },
+        "level": "WARN",
+        "include": [
+          "admin.api"
+        ]
+      }
+    }
+  },
+  "storage": {
+    "module": "file_system",
+    "root": "DATA/caddy/data"
+  },
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "https_port": 443,
+      "servers": {
+        "srv0": {
+          "listen": [
+            ":443"
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "m.local"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "encode",
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 404,
+                          "body": "x",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "404 Not Found\n",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "automatic_https": {
+            "disable_redirects": true
+          },
+          "protocols": [
+            "h1",
+            "h2"
+          ]
+        },
+        "srv1": {
+          "listen": [
+            ":80"
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "m.local"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "match": [
+                        {
+                          "vars_regexp": {
+                            "{http.request.hostport}": {
+                              "name": "cpm_redir_host",
+                              "pattern": "^(/[[^/]]+/]|[^:/[/]]+)(:[0-9]*)?$"
+                            }
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.regexp.cpm_redir_host.1}{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ],
+                      "terminal": true
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 308,
+                          "headers": {
+                            "Location": [
+                              "https://{http.request.host}{http.request.uri}"
+                            ]
+                          },
+                          "close": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "404 Not Found\n",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "protocols": [
+            "h1"
+          ]
+        }
+      }
+    },
+    "tls": {
+      "automation": {
+        "policies": [
+          {
+            "subjects": [
+              "m.local"
+            ],
+            "issuers": [
+              {
+                "module": "internal"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "pki": {
+      "certificate_authorities": {
+        "local": {
+          "install_trust": false
+        }
+      }
+    }
+  }
+}
+{
+  "admin": {
+    "listen": "127.0.0.1:2019",
+    "config": {
+      "persist": false
+    }
+  },
+  "logging": {
+    "logs": {
+      "default": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/caddy/caddy.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10
+        },
+        "level": "INFO",
+        "exclude": [
+          "admin.api",
+          "http.log.access"
+        ]
+      },
+      "cpm_admin_api": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/caddy/caddy.log",
+          "roll_size_mb": 20,
+          "roll_keep": 10
+        },
+        "level": "WARN",
+        "include": [
+          "admin.api"
+        ]
+      },
+      "cpm_stats": {
+        "writer": {
+          "output": "file",
+          "filename": "DATA/logs/stats/requests.log",
+          "roll_size_mb": 10,
+          "roll_keep": 5,
+          "roll_compression": "none",
+          "mode": "0600"
+        },
+        "encoder": {
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          },
+          "fields": {
+            "request>headers": {
+              "filter": "delete"
+            },
+            "resp_headers": {
+              "filter": "delete"
+            },
+            "request>tls": {
+              "filter": "delete"
+            }
+          }
+        },
+        "level": "DEBUG",
+        "include": [
+          "http.log.access"
+        ]
+      }
+    }
+  },
+  "storage": {
+    "module": "file_system",
+    "root": "DATA/caddy/data"
+  },
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "https_port": 443,
+      "servers": {
+        "srv1": {
+          "listen": [
+            ":80"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "404 Not Found\n",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "logs": {},
+          "protocols": [
+            "h1"
+          ]
+        }
+      }
+    }
+  }
+}

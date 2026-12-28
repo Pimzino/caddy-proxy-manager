@@ -152,6 +152,7 @@ public static partial class CaddyConfigGenerator
         var s = input.Settings;
 
         var sites = SelectSites(ctx);
+        if (AcmeServerSite(sites, ctx) is { } acmeServer) sites.Add(acmeServer);
         PlanHostTimeouts(sites, ctx);
 
         // ---- servers
@@ -201,6 +202,7 @@ public static partial class CaddyConfigGenerator
             };
             var connPolicies = ConnectionPolicies(httpsHosts, ctx);
             if (connPolicies is not null) srv0["tls_connection_policies"] = connPolicies;
+            if (s.Tls.StrictSniHost is bool strictSni) srv0["strict_sni_host"] = strictSni;
             srv0["automatic_https"] = AutomaticHttps(sites);
             ApplyCommonServerOptions(srv0, s, loggerNames, ctx);
             srv0["protocols"] = s.EnableHttp3 ? new JsonArray("h1", "h2", "h3") : new JsonArray("h1", "h2");
@@ -238,19 +240,14 @@ public static partial class CaddyConfigGenerator
             ["servers"] = servers,
         };
 
+        ApplyMetrics(httpApp, servers, ctx);
+
         var apps = new JsonObject { ["http"] = httpApp };
         var tls = TlsApp(sites, ctx);
         if (tls is not null) apps["tls"] = tls;
         if (sites.Any(x => x.Host.Tls == TlsMode.Internal) || CertificateNamesWithoutSite(sites, s).Any(n => n.Tls == TlsMode.Internal))
         {
-            // A headless service must never try to modify OS trust stores; distribute the root via GPO instead.
-            apps["pki"] = new JsonObject
-            {
-                ["certificate_authorities"] = new JsonObject
-                {
-                    ["local"] = new JsonObject { ["install_trust"] = false },
-                },
-            };
+            apps["pki"] = new JsonObject { ["certificate_authorities"] = new JsonObject { ["local"] = InternalCa(s, ctx) } };
         }
         var l4 = Layer4App(ctx);
         if (l4 is not null) apps["layer4"] = l4;
@@ -261,6 +258,7 @@ public static partial class CaddyConfigGenerator
         // whole access namespace so that requests routed to a host whose Host header does not match a logger_names key
         // exactly (e.g. upper case) do not end up in caddy.log.
         var logs = ProcessLoggers(s, input.Paths, accessLoggers.Count > 0 || s.TrafficStatsEnabled ? ["http.log.access"] : []);
+        foreach (var name in new[] { "default", AdminApiLogName }) ApplyFileOptions(logs[name]!["writer"]!.AsObject(), ctx, accessLog: false);
         if (s.TrafficStatsEnabled) logs[StatsLogName] = StatsLog(input.Paths);
         foreach (var (name, (domain, _)) in accessLoggers)
         {
@@ -274,6 +272,8 @@ public static partial class CaddyConfigGenerator
             // Hours, not "7d": the day unit only exists since v2.11.6, roll_interval since v2.11.0.
             if (s.AccessLogRollDays is int days && days is >= 1 and <= MaxAccessLogRollDays && !InstalledCaddyOlderThan(input.InstalledVersion, RollIntervalMinVersion))
                 writer["roll_interval"] = days * 24 + "h";
+            ApplyFileOptions(writer, ctx, accessLog: true);
+            ctx.AccessLoggers.Add(name);
             logs[name] = new JsonObject
             {
                 ["writer"] = writer,
@@ -282,6 +282,7 @@ public static partial class CaddyConfigGenerator
                 ["include"] = new JsonArray("http.log.access." + name),
             };
         }
+        AddForwardedLogs(logs, accessLoggers.Count > 0, ctx);
 
         var root = new JsonObject
         {
@@ -295,7 +296,11 @@ public static partial class CaddyConfigGenerator
 
     // ------------------------------------------------------------------ site selection
 
-    internal sealed record Site(SiteHost Host, List<string> Domains, Certificate? Certificate);
+    internal sealed record Site(SiteHost Host, List<string> Domains, Certificate? Certificate)
+    {
+        /// <summary>Routes that run before everything else of the site (ACME server).</summary>
+        public JsonArray? FirstRoutes { get; init; }
+    }
 
     private sealed class Ctx(ConfigGeneratorInput input)
     {
@@ -307,6 +312,8 @@ public static partial class CaddyConfigGenerator
             input.Certificates.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
         /// <summary>With trusted proxies configured, client_ip honours X-Forwarded-For from those proxies.</summary>
         public string IpMatcher => Input.Settings.TrustedProxies.Any(p => !string.IsNullOrWhiteSpace(p)) ? "client_ip" : "remote_ip";
+        /// <summary>Names of the per-host access loggers.</summary>
+        public List<string> AccessLoggers { get; } = new();
         public void Warn(string message) { if (!Warnings.Contains(message)) Warnings.Add(message); }
 
         /// <summary>Idle timeouts are set per route instead of per server, for uploads / for responses (PlanHostTimeouts).</summary>
@@ -468,6 +475,7 @@ public static partial class CaddyConfigGenerator
             });
             AddAccessLogLevels(routes, site, ctx);
         }
+        AddFirstRoutes(routes, site, ctx);
 
         // 1. access list
         if (!string.IsNullOrEmpty(h.AccessListId))
@@ -1568,6 +1576,7 @@ public static partial class CaddyConfigGenerator
             // https://caddyserver.com/docs/caddyfile/options#trusted-proxies-strict
             srv["trusted_proxies_strict"] = 1;
         }
+        ApplyServerOptions(srv, ctx);
 
         // Access logging only happens when servers.*.logs is set ({} suffices). With traffic statistics every request must
         // be logged, so skip_unmapped_hosts is not used then: unmapped hosts go to the base http.log.access logger, which
@@ -1708,14 +1717,15 @@ public static partial class CaddyConfigGenerator
     {
         var json = new JsonObject { ["format"] = "json" };
         var names = (s.AccessLogHashedCookies ?? []).Select(n => (n ?? "").Trim()).Where(IsCookieName).Distinct(StringComparer.Ordinal).ToList();
-        if (names.Count == 0) return json;
+        var fields = AccessLogFilters(s.Logs);
+        if (names.Count == 0) return fields.Count == 0 ? json : new JsonObject { ["format"] = "filter", ["wrap"] = json, ["fields"] = fields };
         JsonArray Actions()
         {
             var actions = new JsonArray();
             foreach (var n in names) actions.Add(new JsonObject { ["type"] = "hash", ["name"] = n });
             return actions;
         }
-        var fields = new JsonObject { ["request>headers>Cookie"] = new JsonObject { ["filter"] = "cookie", ["actions"] = Actions() } };
+        fields["request>headers>Cookie"] = new JsonObject { ["filter"] = "cookie", ["actions"] = Actions() };
         if (InstalledCaddyOlderThan(ctx.Input.InstalledVersion, RequestLimitsMinVersion))
             ctx.Warn($"Hashing cookies in the Set-Cookie header of access logs needs Caddy {RequestLimitsMinVersion} or later (installed: {ctx.Input.InstalledVersion}); only the request's Cookie header is hashed.");
         else fields["resp_headers>Set-Cookie"] = new JsonObject { ["filter"] = "set_cookie", ["actions"] = Actions() };
@@ -1732,6 +1742,8 @@ public static partial class CaddyConfigGenerator
                 ctx.Warn("Server options JSON must be a JSON object; it was ignored.");
                 return;
             }
+            WarnOverridden(ctx, new JsonObject(srv.Where(p => p.Key is not ("listen" or "routes" or "logs")).Select(p => KeyValuePair.Create(p.Key, (JsonNode?)null))
+                .Where(p => OptionFields.Contains(p.Key))), extra, "server options JSON");
             foreach (var (k, v) in extra)
             {
                 if (k is "listen" or "routes") { ctx.Warn($"Server option '{k}' is managed by Caddy Proxy Manager and was ignored."); continue; }
@@ -1783,41 +1795,54 @@ public static partial class CaddyConfigGenerator
     private static JsonArray? ConnectionPolicies(List<Site> httpsSites, Ctx ctx)
     {
         var extra = ConnectionPolicyExtra(ctx);
-        var custom = httpsSites.Where(x => x.Host.Tls == TlsMode.Custom && x.Certificate is not null).ToList();
-        if (custom.Count == 0 && extra is null) return null;
+        var global = GlobalHandshakeOptions(ctx.Input.Settings);
+        // Sites that need a policy of their own: a certificate chosen by tag, or handshake options of the host.
+        var own = httpsSites.Select(x => (Site: x, Options: HostHandshakeOptions(x.Host)))
+            .Where(x => (x.Site.Host.Tls == TlsMode.Custom && x.Site.Certificate is not null) || x.Options.Count > 0).ToList();
+        if (own.Count == 0 && extra is null && global.Count == 0) return null;
         var arr = new JsonArray();
-        foreach (var site in custom)
+        foreach (var (site, options) in own)
         {
             var exact = site.Domains.Where(d => !IsWildcard(d)).ToList();
-            if (exact.Count > 0) arr.Add(SniPolicy(exact, site.Certificate!));
+            if (exact.Count > 0) arr.Add(SniPolicy(exact, site, options));
         }
-        // ACME/Internal names covered by a custom wildcard: policies are first-match-wins and the SNI matcher honours
-        // wildcards, so without this policy the custom *.example.com policy would serve them its tagged certificate.
+        // Names of other hosts covered by such a wildcard: policies are first-match-wins and the SNI matcher honours
+        // wildcards, so without this policy the *.example.com policy would serve them its tagged certificate and options.
         // https://github.com/caddyserver/caddy/blob/v2.11.7/modules/caddytls/connpolicy.go
-        var customWildcards = custom.SelectMany(x => x.Domains.Where(IsWildcard)).ToList();
-        var managedUnderCustom = httpsSites.Where(x => x.Host.Tls != TlsMode.Custom)
+        var ownWildcards = own.SelectMany(x => x.Site.Domains.Where(IsWildcard)).ToList();
+        var ownHosts = own.Select(x => x.Site.Host).ToHashSet();
+        var covered = httpsSites.Where(x => !ownHosts.Contains(x.Host) && x.Host.Tls != TlsMode.Custom)
             .SelectMany(x => x.Domains)
-            .Where(d => customWildcards.Any(w => CoveredByWildcard(d, w)))
+            .Where(d => ownWildcards.Any(w => CoveredByWildcard(d, w)))
             .Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
-        if (managedUnderCustom.Count > 0)
-            arr.Add(new JsonObject { ["match"] = new JsonObject { ["sni"] = StringArray(managedUnderCustom) } });
-        var wildcardGroups = custom
-            .SelectMany(site => site.Domains.Where(IsWildcard).GroupBy(LabelCount)
-                .Select(g => (Depth: g.Key, Domains: g.OrderBy(d => d, StringComparer.Ordinal).ToList(), Site: site)))
+        if (covered.Count > 0)
+            arr.Add(new JsonObject { ["match"] = new JsonObject { ["sni"] = StringArray(covered) } });
+        var wildcardGroups = own
+            .SelectMany(x => x.Site.Domains.Where(IsWildcard).GroupBy(LabelCount)
+                .Select(g => (Depth: g.Key, Domains: g.OrderBy(d => d, StringComparer.Ordinal).ToList(), x.Site, x.Options)))
             .OrderByDescending(g => g.Depth)
             .ThenBy(g => g.Domains[0], StringComparer.Ordinal)
             .ThenBy(g => g.Site.Host.Id, StringComparer.Ordinal);
-        foreach (var g in wildcardGroups) arr.Add(SniPolicy(g.Domains, g.Site.Certificate!));
+        foreach (var g in wildcardGroups) arr.Add(SniPolicy(g.Domains, g.Site, g.Options));
         arr.Add(new JsonObject());
+        foreach (var policy in arr)
+            foreach (var (key, value) in global)
+                if (!policy!.AsObject().ContainsKey(key)) policy[key] = value!.DeepClone();
         if (extra is not null)
+        {
+            WarnOverridden(ctx, new JsonObject(arr.SelectMany(p => p!.AsObject().Select(x => x.Key)).Distinct().Select(k => KeyValuePair.Create(k, (JsonNode?)null))), extra, "TLS connection policy JSON");
             foreach (var policy in arr) CaddyJson.DeepMerge(policy!.AsObject(), extra);
+        }
         return arr;
 
-        static JsonObject SniPolicy(List<string> domains, Certificate cert) => new()
+        static JsonObject SniPolicy(List<string> domains, Site site, JsonObject options)
         {
-            ["match"] = new JsonObject { ["sni"] = StringArray(domains) },
-            ["certificate_selection"] = new JsonObject { ["any_tag"] = new JsonArray(CertificateTagPrefix + cert.Id) },
-        };
+            var policy = new JsonObject { ["match"] = new JsonObject { ["sni"] = StringArray(domains) } };
+            if (site.Host.Tls == TlsMode.Custom && site.Certificate is { } cert)
+                policy["certificate_selection"] = new JsonObject { ["any_tag"] = new JsonArray(CertificateTagPrefix + cert.Id) };
+            foreach (var (key, value) in options) policy[key] = value!.DeepClone();
+            return policy;
+        }
     }
 
     private static JsonObject? ConnectionPolicyExtra(Ctx ctx)
@@ -1870,7 +1895,10 @@ public static partial class CaddyConfigGenerator
     private static List<(string Name, TlsMode Tls, bool OwnPolicy)> CertificateNamesWithoutSite(List<Site> sites, CaddySettings s)
     {
         var list = new List<(string, TlsMode, bool)>();
-        foreach (var name in CleanCertificateNames(s))
+        // The ECH public name needs a certificate too: clients with outdated ECH keys are answered with it.
+        var names = CleanCertificateNames(s);
+        if (EchPublicName(s) is { } ech && !names.Contains(ech) && sites.Any(x => x.Host.Tls != TlsMode.None)) names.Add(ech);
+        foreach (var name in names)
         {
             var host = sites.FirstOrDefault(x => x.Domains.Contains(name))?.Host.Tls;
             if (host == TlsMode.Custom) continue;
@@ -1925,7 +1953,9 @@ public static partial class CaddyConfigGenerator
         var issuerExtra = AcmeIssuerExtra(ctx);
         var legacyDnsProvider = DnsProviderName(issuerExtra, out var legacyDns);
         var providerConfigured = DnsProviderConfigured(s);
-        var acmeNames = new List<(string Domain, bool Dns)>();
+        var acmeNames = new List<(string Domain, bool Dns, IssueVariant Variant)>();
+        var variants = sites.ToDictionary(x => x.Host, x => VariantOf(x.Host, ctx));
+        IssueVariant Variant(Site x) => variants[x.Host];
         foreach (var site in sites.Where(x => x.Host.Tls == TlsMode.Acme))
         {
             var challenge = EffectiveChallenge(site.Host, s);
@@ -1940,7 +1970,7 @@ public static partial class CaddyConfigGenerator
                 // DNS solver makes certmagic use the DNS challenge exclusively, so they would never be issued.
                 var dns = !NetUtil.TryParseIp(d.Trim('[', ']'), out _)
                           && (challenge == AcmeChallengeType.Dns || (IsWildcard(d) && providerConfigured));
-                acmeNames.Add((d, dns));
+                acmeNames.Add((d, dns, Variant(site)));
             }
         }
 
@@ -1952,7 +1982,7 @@ public static partial class CaddyConfigGenerator
         var extraNames = CertificateNamesWithoutSite(sites, s);
         var defaultDns = s.DefaultAcmeChallenge == AcmeChallengeType.Dns && providerConfigured;
         acmeNames.AddRange(extraNames.Where(n => n is { OwnPolicy: true, Tls: TlsMode.Acme })
-            .Select(n => (n.Name, !NetUtil.TryParseIp(n.Name.Trim('[', ']'), out _) && (defaultDns || (IsWildcard(n.Name) && providerConfigured)))));
+            .Select(n => (n.Name, !NetUtil.TryParseIp(n.Name.Trim('[', ']'), out _) && (defaultDns || (IsWildcard(n.Name) && providerConfigured)), default(IssueVariant))));
 
         // Since v2.10 Caddy serves a managed wildcard for covered subdomains instead of obtaining their own
         // certificates, unless the name is listed in the "automate" loader (tls.go Manage: managingWildcardFor looks
@@ -1962,13 +1992,13 @@ public static partial class CaddyConfigGenerator
         // wildcard cannot be issued then, and the exact host would never get any certificate).
         // https://github.com/caddyserver/caddy/releases/tag/v2.10.0 ; .../v2.11.7/modules/caddytls/tls.go (Manage)
         var managedWildcards = sites.Where(x => x.Host.Tls is TlsMode.Acme or TlsMode.Internal)
-            .SelectMany(x => x.Domains.Where(IsWildcard).Select(w => (Wildcard: w, x.Host.Tls,
+            .SelectMany(x => x.Domains.Where(IsWildcard).Select(w => (Wildcard: w, x.Host.Tls, Variant: Variant(x),
                 Issuable: x.Host.Tls == TlsMode.Internal || legacyDns || acmeNames.Any(a => a.Domain == w && a.Dns))))
-            .Concat(extraNames.Where(n => n.OwnPolicy && IsWildcard(n.Name)).Select(n => (Wildcard: n.Name, n.Tls,
+            .Concat(extraNames.Where(n => n.OwnPolicy && IsWildcard(n.Name)).Select(n => (Wildcard: n.Name, n.Tls, Variant: default(IssueVariant),
                 Issuable: n.Tls == TlsMode.Internal || legacyDns || acmeNames.Any(a => a.Domain == n.Name && a.Dns)))).ToList();
         var automate = sites.Where(x => x.Host.Tls is TlsMode.Acme or TlsMode.Internal)
-            .SelectMany(x => x.Domains.Where(d => !IsWildcard(d)).Select(d => (Domain: d, x.Host.Tls)))
-            .Where(x => managedWildcards.Any(w => CoveredByWildcard(x.Domain, w.Wildcard) && (w.Tls != x.Tls || !w.Issuable)))
+            .SelectMany(x => x.Domains.Where(d => !IsWildcard(d)).Select(d => (Domain: d, x.Host.Tls, Variant: Variant(x))))
+            .Where(x => managedWildcards.Any(w => CoveredByWildcard(x.Domain, w.Wildcard) && (w.Tls != x.Tls || !w.Issuable || w.Variant != x.Variant)))
             .Select(x => x.Domain).Concat(extraNames.Select(n => n.Name)).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
         if (automate.Count > 0)
         {
@@ -1977,26 +2007,27 @@ public static partial class CaddyConfigGenerator
             tls["certificates"] = certsObj;
         }
 
-        var policies = new JsonArray();
-        var internalDomains = sites.Where(x => x.Host.Tls == TlsMode.Internal).SelectMany(x => x.Domains)
-            .Concat(extraNames.Where(n => n is { OwnPolicy: true, Tls: TlsMode.Internal }).Select(n => n.Name))
-            .Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
+        var policies = new List<(JsonObject Policy, IssueVariant Variant)>();
+        void AddPolicies(IEnumerable<(string Domain, IssueVariant Variant)> names, Func<JsonArray> issuers)
+        {
+            foreach (var g in names.GroupBy(n => n.Variant).OrderBy(g => g.Key.OnDemand).ThenBy(g => g.Key.KeyType, StringComparer.Ordinal))
+                policies.Add((WithCertificateOptions(new JsonObject
+                {
+                    ["subjects"] = StringArray(g.Select(n => n.Domain).Distinct().OrderBy(d => d, StringComparer.Ordinal)),
+                    ["issuers"] = issuers(),
+                }, g.Key, s), g.Key));
+        }
+        var internalNames = sites.Where(x => x.Host.Tls == TlsMode.Internal).SelectMany(x => x.Domains.Select(d => (Domain: d, Variant: Variant(x))))
+            .Concat(extraNames.Where(n => n is { OwnPolicy: true, Tls: TlsMode.Internal }).Select(n => (Domain: n.Name, Variant: default(IssueVariant)))).ToList();
         var httpDomains = acmeNames.Where(a => !a.Dns).Select(a => a.Domain).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
         var dnsDomains = acmeNames.Where(a => a.Dns).Select(a => a.Domain).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
 
-        if (internalDomains.Count > 0)
-        {
-            policies.Add(new JsonObject
-            {
-                ["subjects"] = StringArray(internalDomains),
-                ["issuers"] = new JsonArray(new JsonObject { ["module"] = "internal" }),
-            });
-        }
+        AddPolicies(internalNames, () => new JsonArray(InternalIssuer(s)));
         if (httpDomains.Count > 0)
         {
             if (!legacyDns)
             {
-                foreach (var w in httpDomains.Where(IsWildcard))
+                foreach (var w in acmeNames.Where(a => !a.Dns && !a.Variant.OnDemand).Select(a => a.Domain).Distinct().Where(IsWildcard).OrderBy(d => d, StringComparer.Ordinal))
                     ctx.Warn($"'{w}': wildcard certificates from a public ACME CA need the DNS challenge. Configure a DNS provider under Settings > Caddy (ACME challenge), or use Internal or Custom TLS for wildcards; otherwise expect issuance to fail.");
                 if (s.DisableHttpChallenge && s.DisableTlsAlpnChallenge)
                     ctx.Warn("Both the HTTP and TLS-ALPN ACME challenges are disabled and no DNS challenge is configured; public certificates cannot be obtained.");
@@ -2004,7 +2035,7 @@ public static partial class CaddyConfigGenerator
             var issuers = AcmeIssuers(s, ctx);
             if (issuerExtra is not null)
                 foreach (var iss in issuers) CaddyJson.DeepMerge(iss!.AsObject(), issuerExtra);
-            policies.Add(new JsonObject { ["subjects"] = StringArray(httpDomains), ["issuers"] = issuers });
+            AddPolicies(acmeNames.Where(a => !a.Dns).Select(a => (a.Domain, a.Variant)), () => issuers.DeepClone().AsArray());
         }
         if (dnsDomains.Count > 0)
         {
@@ -2031,12 +2062,13 @@ public static partial class CaddyConfigGenerator
                 iss!["challenges"] = new JsonObject { ["dns"] = dns.DeepClone() };
                 if (dnsExtra is not null) CaddyJson.DeepMerge(iss.AsObject(), dnsExtra);
             }
-            policies.Add(new JsonObject { ["subjects"] = StringArray(dnsDomains), ["issuers"] = issuers });
+            AddPolicies(acmeNames.Where(a => a.Dns).Select(a => (a.Domain, a.Variant)), () => issuers.DeepClone().AsArray());
         }
         if (legacyDnsProvider is not null && acmeNames.Count > 0 && ctx.Input.InstalledModules is { } modules
             && !modules.Contains("dns.providers." + legacyDnsProvider, StringComparer.Ordinal))
             ctx.Warn($"The ACME issuer JSON uses the DNS provider '{legacyDnsProvider}', but the installed Caddy binary does not include the module 'dns.providers.{legacyDnsProvider}'. Add the matching caddy-dns plugin (e.g. {DnsProviderCatalog.PackagePrefix}{legacyDnsProvider}) under Caddy > Plugins and install it.");
-        if (policies.Count > 0) tls["automation"] = new JsonObject { ["policies"] = policies };
+        if (policies.Count > 0) tls["automation"] = new JsonObject { ["policies"] = OrderPolicies(policies) };
+        ApplyTlsAppOptions(tls, sites, variants.Values.Any(v => v.OnDemand), ctx);
 
         return tls.Count == 0 ? null : tls;
     }
@@ -2087,7 +2119,6 @@ public static partial class CaddyConfigGenerator
         var provider = DnsProviderCatalog.BuildProvider(name, s.DnsProviderOptions ?? new(), ctx.Input.DnsProviderSecrets, problems);
         foreach (var p in problems) ctx.Warn(p);
         var dns = new JsonObject { ["provider"] = provider };
-        static string Seconds(int v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture) + "s";
         if (s.DnsTtlSeconds is int ttl && ttl > 0) dns["ttl"] = Seconds(ttl);
         if (s.DnsPropagationDelaySeconds is int delay && delay > 0) dns["propagation_delay"] = Seconds(delay);
         if (s.DnsPropagationTimeoutSeconds is { } timeout)
@@ -2097,6 +2128,7 @@ public static partial class CaddyConfigGenerator
         }
         var resolvers = (s.DnsResolvers ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()).Distinct().ToList();
         if (resolvers.Count > 0) dns["resolvers"] = StringArray(resolvers);
+        if (Text(s.Certificates.DnsOverrideDomain) is { } overrideDomain) dns["override_domain"] = overrideDomain;
         return dns;
     }
 
@@ -2162,6 +2194,7 @@ public static partial class CaddyConfigGenerator
         if (http.Count > 0) challenges["http"] = http;
         if (alpn.Count > 0) challenges["tls-alpn"] = alpn;
         if (challenges.Count > 0) iss["challenges"] = challenges;
+        ApplyAcmeOptions(iss, s);
         return iss;
     }
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 using static CaddyManager.Cluster.Tests.ClusterE2ETests;
 
@@ -47,6 +48,12 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
             int NodeSyncs() => N.Store.Col<Core.Models.AuditEntry>().FindAll().Count(a => a.ObjectType == "cluster" && a.Action == "synced");
             var syncsBefore = NodeSyncs();
             var clock = Stopwatch.StartNew();
+            // The optional Caddy settings travel with it: nested values, and a secret the node encrypts with its own key.
+            await P.Api.PutAsJsonAsync("api/settings/caddy", new
+            {
+                tls = new { minVersion = "tls1.3", strictSniHost = true }, server = new { metrics = true }, logs = new { keepIpv4Bits = 24, forwardFields = new { site = "hq" } },
+                tracing = new { endpoint = "http://otel.cluster.test:4318" }, tracingHeaders = "x-api-key=replicated-secret",
+            }).OkJsonAsync("PUT /api/settings/caddy");
             foreach (var domain in new[] { "push1.cluster.test", "push2.cluster.test", "push3.cluster.test" })
             {
                 await P.Api.PostAsJsonAsync("api/hosts", new
@@ -69,6 +76,10 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
                 ["initialRevision"] = initialRevision, ["pushedRevision"] = Rev(synced), ["pushAfterMs"] = pushMs, ["heartbeatInterval"] = "00:10:00",
                 ["syncDebounce"] = "00:00:03", ["nodeSyncsForThreeChanges"] = nodeSyncs, ["nodeHttpStatus"] = code, ["nodeBody"] = body,
             };
+            var settings = N.Store.GetSettings<Core.Models.CaddySettings>();
+            Assert.Equal(("tls1.3", true, true, 24, "hq"), (settings.Tls.MinVersion, settings.Tls.StrictSniHost, settings.Server.Metrics, settings.Logs.KeepIpv4Bits, settings.Logs.ForwardFields["site"]));
+            Assert.NotEqual(P.Store.GetSettings<Core.Models.CaddySettings>().TracingHeadersProtected, settings.TracingHeadersProtected);
+            Assert.Equal("x-api-key=replicated-secret", N.Services.GetRequiredService<Core.ISecretProtector>().Unprotect(settings.TracingHeadersProtected!));
             Assert.Equal(1, nodeSyncs); // one debounced push for three changes
         }
         catch (Exception ex)

@@ -82,6 +82,117 @@ export interface AccessLogLevelRule {
   level: AccessLogLevel;
 }
 
+/** TLS handshake options (Core Models/CaddyOptions.cs). Every empty value keeps Caddy's default. */
+export interface HandshakeOptions {
+  minVersion?: string | null;
+  maxVersion?: string | null;
+  cipherSuites: string[];
+  curves: string[];
+  alpn: string[];
+}
+
+export interface HostTlsOptions extends HandshakeOptions {
+  keyType?: string | null;
+  /** Obtain certificates at the first connection to a name; needs CaddySettings.tls.onDemandPermissionUrl. */
+  onDemand: boolean;
+}
+
+export interface TlsOptions extends HandshakeOptions {
+  defaultSni?: string | null;
+  fallbackSni?: string | null;
+  strictSniHost?: boolean | null;
+  echPublicName?: string | null;
+  echPublish: boolean;
+  echDomains: string[];
+  onDemandPermissionUrl?: string | null;
+}
+
+export interface CertificateOptions {
+  keyType?: string | null;
+  acmeProfile?: string | null;
+  acmeLifetimeHours?: number | null;
+  acmeTimeoutSeconds?: number | null;
+  preferSmallestChain: boolean;
+  preferredRoots: string[];
+  preferredIssuers: string[];
+  dnsOverrideDomain?: string | null;
+  reusePrivateKeys: boolean;
+  renewalWindowPercent?: number | null;
+  renewCheckMinutes?: number | null;
+  storageCleanHours?: number | null;
+  disableOcspStapling: boolean;
+  ocspCheckMinutes?: number | null;
+  ocspResponders: Record<string, string>;
+}
+
+export interface InternalCaOptions {
+  name?: string | null;
+  rootCommonName?: string | null;
+  intermediateCommonName?: string | null;
+  intermediateLifetimeDays?: number | null;
+  certificateLifetimeHours?: number | null;
+  maintenanceMinutes?: number | null;
+  renewalWindowPercent?: number | null;
+  acmeServerHost?: string | null;
+  acmeServerClients: string[];
+  acmeServerLifetimeHours?: number | null;
+  acmeServerAllow: string[];
+  acmeServerDeny: string[];
+  acmeServerWildcards: boolean;
+  acmeServerChallenges: string[];
+}
+
+export interface ServerOptions {
+  proxyProtocolSources: string[];
+  proxyProtocolTimeoutSeconds?: number | null;
+  clientIpHeaders: string[];
+  readTimeoutSeconds?: number | null;
+  readHeaderTimeoutSeconds?: number | null;
+  writeTimeoutSeconds?: number | null;
+  idleTimeoutSeconds?: number | null;
+  /** 0 = off. */
+  keepAliveIntervalSeconds?: number | null;
+  keepAliveIdleSeconds?: number | null;
+  keepAliveCount?: number | null;
+  fullDuplex: boolean;
+  metrics: boolean;
+  metricsPerHost: boolean;
+  metricsListen?: string | null;
+  metricsClients: string[];
+  metricsExport: boolean;
+}
+
+export interface LogOptions {
+  fileSizeMb?: number | null;
+  filesKept?: number | null;
+  fileKeepDays?: number | null;
+  compression?: string | null;
+  rollAt: string[];
+  localTime: boolean;
+  keepIpv4Bits?: number | null;
+  keepIpv6Bits?: number | null;
+  redactedQueryParameters: string[];
+  omittedHeaders: string[];
+  forwardTo?: string | null;
+  forwardAccessLogs: boolean;
+  forwardProcessLog: boolean;
+  forwardFields: Record<string, string>;
+}
+
+export interface TracingOptions {
+  enabled: boolean;
+  endpoint?: string | null;
+  protocol?: string | null;
+  serviceName?: string | null;
+  samplePercent?: number | null;
+}
+
+/** Extra access log field: a text or a placeholder such as {http.request.uuid}. */
+export interface AccessLogField {
+  name: string;
+  value: string;
+}
+
 export interface SiteHostFields {
   kind: HostKind;
   enabled: boolean;
@@ -92,6 +203,8 @@ export interface SiteHostFields {
   certificateId?: string | null;
   /** ACME challenge for this host (tls = acme only). "default" = CaddySettings.defaultAcmeChallenge. */
   acmeChallenge: HostAcmeChallenge;
+  /** TLS options that differ from Settings › Caddy; null/absent = none. */
+  tlsOptions?: HostTlsOptions | null;
   forceHttps: boolean;
   hsts: boolean;
   hstsSubdomains: boolean;
@@ -102,6 +215,8 @@ export interface SiteHostFields {
   accessLog: boolean;
   /** Access log level by path (only used with accessLog); the first matching rule wins. */
   accessLogLevels: AccessLogLevelRule[];
+  /** Extra fields of access log entries (only used with accessLog). */
+  accessLogFields: AccessLogField[];
   /** Upload idle timeout of this host in seconds; null/absent = the value from Settings › Caddy. Caddy v2.11.6+. */
   readIdleTimeoutSeconds?: number | null;
   /** Download idle timeout of this host in seconds; null/absent = the value from Settings › Caddy. Caddy v2.11.6+. */
@@ -346,12 +461,23 @@ export interface CaddySettings {
 
   // ---- Round 3: traffic statistics
   trafficStatsEnabled: boolean;
+
+  // ---- More Caddy options (CaddyOptions.cs)
+  tls: TlsOptions;
+  certificates: CertificateOptions;
+  internalCa: InternalCaOptions;
+  server: ServerOptions;
+  logs: LogOptions;
+  tracing: TracingOptions;
+  hasTracingHeaders: boolean;
 }
 
 export type CaddySettingsInput = Omit<
   CaddySettings,
-  'hasEabMacKey' | 'hasAcmeIssuerJson' | 'dnsProviderSecretFields' | 'hasRedisPassword' | 'hasRedisEncryptionKey' | 'hasStorageJson'
+  'hasEabMacKey' | 'hasAcmeIssuerJson' | 'dnsProviderSecretFields' | 'hasRedisPassword' | 'hasRedisEncryptionKey' | 'hasStorageJson' | 'hasTracingHeaders'
 > & {
+  /** Write-only: absent/null = unchanged, "" = clear, other = set. */
+  tracingHeaders?: string | null;
   eabMacKey?: string | null;
   /** Write-only: absent/null = unchanged, "" = clear, other = set. */
   acmeIssuerJson?: string | null;

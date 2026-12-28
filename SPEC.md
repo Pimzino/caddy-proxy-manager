@@ -73,6 +73,7 @@ Managed mode produces one Caddy JSON document:
   - `Tls=None` → domains added to `automatic_https.skip` and served on an HTTP-only listener (`:HttpPort`), no redirect.
   - `ForceHttps=false` with TLS → add domains to `automatic_https.disable_redirects`-equivalent by generating explicit HTTP routes for those domains (serve on both).
   - `Tls=Acme` → automation policy with issuers from settings (`acme` with `ca` directory URL for LE/LE-staging/ZeroSSL/custom, `email`, `external_account` for EAB, challenge toggles; LE default also falls back to ZeroSSL only if configured).
+  - `CaddyOptions.cs` (`CaddySettings.Tls/Certificates/InternalCa/Server/Logs/Tracing`, `SiteHost.TlsOptions/AccessLogFields`): optional; unset values add nothing (UnsetOptionsTests compares byte for byte). Generated in `CaddyConfigGenerator.Options.cs`, checked in `OptionsValidation`. Precedence: option < host option < raw JSON (merged last, warning when it replaces a set option). Per-host key type / on-demand split the automation policies, exact names before wildcards. ACME server = a generated Internal site `acmeServerHost` with `/acme/*`, limited by client IP. `metricsListen` = server `cpm_metrics`, non-loopback only with `metricsClients`. Tracing and metrics export use `OTEL_*` variables (`ICaddyEnvironmentSource`); CaddyEnvironmentWatcher restarts Caddy when they change.
   - `CaddySettings.CertificateNames` (names without a site) → `apps.tls.certificates.automate` plus the ACME (default challenge; wildcards DNS) or internal policy; names a host already has a policy for only go into `automate`, names of Custom hosts are skipped with a warning.
   - `Tls=Internal` → automation policy `{ subjects: domains, issuers: [{ module: "internal" }] }`.
   - `Tls=Custom` → `apps.tls.certificates.load_files[] = { certificate, key, tags: ["cpm-<certId>"] }`, connection policy `{ match: { sni: domains }, certificate_selection: { any_tag: ["cpm-<certId>"] } }`, domains in `automatic_https.skip_certificates`. Put SNI-specific connection policies before a final catch-all `{}` policy.
@@ -365,7 +366,7 @@ New Core contract (already written — do not change without the lead):
 
 ### Settings wire shape additions (`/api/settings/caddy`)
 Standard secret rule: `redisPasswordProtected` → `hasRedisPassword` / `redisPassword`; `redisEncryptionKeyProtected` →
-`hasRedisEncryptionKey` / `redisEncryptionKey`; `storageJsonProtected` → `hasStorageJson` / `storageJson` (text or object).
+`hasRedisEncryptionKey` / `redisEncryptionKey`; `tracingHeadersProtected` → `hasTracingHeaders` / `tracingHeaders`; `storageJsonProtected` → `hasStorageJson` / `storageJson` (text or object).
 DNS provider secrets: output `dnsProviderSecretFields: string[]` (field names that have a value); input
 `dnsProviderSecrets: { [field]: string }` — a key with a non-empty string sets it, `""` removes it, absent keys are unchanged,
 null/absent object = unchanged; `dnsProviderSecretsClear: true` removes all (applied before `dnsProviderSecrets`).

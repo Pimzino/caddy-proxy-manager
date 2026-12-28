@@ -115,6 +115,8 @@ public sealed class SiteHost : Entity
     public string? CertificateId { get; set; }
     /// <summary>ACME challenge for this host (Tls == Acme only).</summary>
     public HostAcmeChallenge AcmeChallenge { get; set; } = HostAcmeChallenge.Default;
+    /// <summary>TLS options that differ from Settings &gt; Caddy; null = none.</summary>
+    public HostTlsOptions? TlsOptions { get; set; }
     /// <summary>Redirect HTTP to HTTPS (only meaningful when Tls != None).</summary>
     public bool ForceHttps { get; set; } = true;
     public bool Hsts { get; set; }
@@ -144,6 +146,8 @@ public sealed class SiteHost : Entity
     public bool AccessLog { get; set; }
     /// <summary>Overrides the access log level of matching requests (only used with AccessLog); the first matching rule wins.</summary>
     public List<AccessLogLevelRule> AccessLogLevels { get; set; } = new();
+    /// <summary>Extra fields of access log entries (only used with AccessLog).</summary>
+    public List<AccessLogField> AccessLogFields { get; set; } = new();
     public List<HeaderOp> ResponseHeaders { get; set; } = new();
 
     // ---- Proxy

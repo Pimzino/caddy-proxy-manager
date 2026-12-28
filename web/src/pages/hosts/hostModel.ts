@@ -97,6 +97,8 @@ export function newHost(kind: HostKind): SiteHostFields {
     blockExploits: false,
     accessLog: false,
     accessLogLevels: [],
+    accessLogFields: [],
+    tlsOptions: null,
     readIdleTimeoutSeconds: null,
     writeIdleTimeoutSeconds: null,
     readMinRateBytes: null,
@@ -138,6 +140,8 @@ export function toFields(h: SiteHost): SiteHostFields {
     requestHeaders: rest.requestHeaders ?? [],
     responseHeaders: rest.responseHeaders ?? [],
     accessLogLevels: rest.accessLogLevels ?? [],
+    accessLogFields: rest.accessLogFields ?? [],
+    tlsOptions: rest.tlsOptions ?? null,
     domains: rest.domains ?? [],
     acmeChallenge: rest.acmeChallenge ?? 'default',
   };
@@ -164,6 +168,8 @@ export function toPayload(h: SiteHostFields): SiteHostFields {
     writeMinRateBytes: h.writeMinRateBytes == null || Number.isNaN(h.writeMinRateBytes) ? null : h.writeMinRateBytes,
     maxWriteChunkKb: h.maxWriteChunkKb == null || Number.isNaN(h.maxWriteChunkKb) ? null : h.maxWriteChunkKb,
     accessLogLevels: h.accessLogLevels.map((r) => ({ ...r, path: r.path.trim() })),
+    accessLogFields: h.accessLogFields.map((f) => ({ name: f.name.trim(), value: f.value.trim() })),
+    tlsOptions: h.tls === 'none' ? null : h.tlsOptions,
     upstreams: cleanUpstreams(h.upstreams),
     locations: h.locations.map((l) =>
       l.urlPattern != null
@@ -259,6 +265,10 @@ export function validateHost(h: SiteHostFields, ctx: HostValidationContext = {})
     else if (levelPaths.has(p.toLowerCase())) e[key] = `The path ${p} has more than one rule.`;
     levelPaths.add(p.toLowerCase());
   });
+  h.accessLogFields.forEach((f, i) => {
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(f.name.trim())) e[`accessLogFields.${i}.name`] = 'Use 1 to 64 letters, digits, _, - or a dot.';
+    if (!f.value.trim()) e[`accessLogFields.${i}.value`] = 'Enter a text or a placeholder.';
+  });
   if (h.accessLogLevels.length > 50) e.accessLogLevels = 'At most 50 log level rules per host.';
   for (const key of ['readIdleTimeoutSeconds', 'writeIdleTimeoutSeconds'] as const) {
     const v = h[key];
@@ -304,6 +314,7 @@ const TAB_OF_FIELD: Record<string, HostTab> = {
   tls: 'tls',
   certificateId: 'tls',
   acmeChallenge: 'tls',
+  tlsOptions: 'tls',
   forceHttps: 'tls',
   hsts: 'tls',
   hstsSubdomains: 'tls',
@@ -316,6 +327,7 @@ const TAB_OF_FIELD: Record<string, HostTab> = {
   advancedRoutesJson: 'advanced',
   accessLog: 'advanced',
   accessLogLevels: 'advanced',
+  accessLogFields: 'advanced',
   readIdleTimeoutSeconds: 'advanced',
   writeIdleTimeoutSeconds: 'advanced',
   readMinRateBytes: 'advanced',
