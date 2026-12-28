@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import type { ErrorPage, SiteHostFields, UrlRule } from '@/api/types';
+import type { ErrorPage, QueryChange, SiteHostFields, UrlReplacement, UrlRule } from '@/api/types';
 import { useAuth } from '@/auth';
 import { countSet, OptionFields, OptionGroup, type OptionField } from '@/components/OptionFields';
 import { Button, Field, Input, NumberInput, Select, SwitchField, Textarea } from '@/components/ui';
@@ -13,6 +13,8 @@ import {
   newErrorPage,
   newFiles,
   newPhp,
+  newQueryChange,
+  newReplacement,
   newTemplates,
   newUrlRule,
   PHP_FIELDS,
@@ -177,8 +179,9 @@ export function UrlRulesGroup({ form, set, errors }: Props) {
               </Field>
             )}
             {r.action === 'rewrite' && (
-              <OptionGroup title="Changes to the address" summary="remove, replace, query parameters" count={countSet(RULE_CHANGES, values(r))} error={RULE_CHANGES.some((f) => under(errors, `${prefix}.${f.key}`))}>
+              <OptionGroup title="Changes to the address" summary="remove, replace, query parameters" count={countSet(RULE_CHANGES, values(r)) + r.replacements.length + r.queryChanges.length} error={[...RULE_CHANGES.map((f) => f.key), 'replacements', 'queryChanges'].some((k) => under(errors, `${prefix}.${k}`))}>
                 <OptionFields fields={RULE_CHANGES} values={values(r)} onChange={change} errors={errors} prefix={prefix} />
+                <ChangeLists rule={r} onChange={(patch) => update(i, patch)} errors={errors} prefix={prefix} />
               </OptionGroup>
             )}
           </Item>
@@ -190,6 +193,78 @@ export function UrlRulesGroup({ form, set, errors }: Props) {
         </Button>
       </div>
     </OptionGroup>
+  );
+}
+
+/** Replacements and further query changes: only what was added is shown. */
+function ChangeLists({ rule: r, onChange, errors, prefix }: { rule: UrlRule; onChange: (patch: Partial<UrlRule>) => void; errors: FieldErrors; prefix: string }) {
+  const setReplacement = (i: number, patch: Partial<UrlReplacement>) => onChange({ replacements: r.replacements.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  const setQueryChange = (i: number, patch: Partial<QueryChange>) => onChange({ queryChanges: r.queryChanges.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  return (
+    <>
+      {r.replacements.map((x, i) => {
+        const err = (field: string) => errors[`${prefix}.replacements.${i}.${field}`];
+        return (
+          <Item key={`r${i}`} title={`Replacement ${i + 1}`} detail={x.find && `${x.find} → ${x.replace}`} {...moves(r.replacements, (replacements) => onChange({ replacements }), i)}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Replace">
+                <Select value={x.regex ? 'regex' : 'text'} onChange={(e) => setReplacement(i, { regex: e.target.value === 'regex', limit: null })}>
+                  <option value="text">Text in path and query</option>
+                  <option value="regex">Regular expression in the path</option>
+                </Select>
+              </Field>
+              {!x.regex && (
+                <Field label="Only the first" error={err('limit')} hint="How many to replace. Empty: all.">
+                  <NumberInput min={1} max={10000} placeholder="all" value={x.limit} onValueChange={(v) => setReplacement(i, { limit: Number.isNaN(v) ? null : v })} />
+                </Field>
+              )}
+              <Field label="Find" className="sm:col-start-1" error={err('find')}>
+                <Input mono spellCheck={false} placeholder={x.regex ? '/{2,}' : '/docs/'} value={x.find} onChange={(e) => setReplacement(i, { find: e.target.value })} />
+              </Field>
+              <Field label="Replace with" error={err('replace')} hint={x.regex ? 'Groups: $1, $2. Empty removes it.' : 'Empty removes it.'}>
+                <Input mono spellCheck={false} placeholder={x.regex ? '/' : '/v1/docs/'} value={x.replace} onChange={(e) => setReplacement(i, { replace: e.target.value })} />
+              </Field>
+            </div>
+          </Item>
+        );
+      })}
+      {r.queryChanges.map((x, i) => {
+        const err = (field: string) => errors[`${prefix}.queryChanges.${i}.${field}`];
+        return (
+          <Item key={`q${i}`} title={`Query change ${i + 1}`} detail={x.name} {...moves(r.queryChanges, (queryChanges) => onChange({ queryChanges }), i)}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Change">
+                <Select value={x.kind} onChange={(e) => setQueryChange(i, { kind: e.target.value as QueryChange['kind'], find: null, regex: false })}>
+                  <option value="add">Add a value</option>
+                  <option value="rename">Rename a parameter</option>
+                  <option value="replace">Replace in the value</option>
+                </Select>
+              </Field>
+              <Field label="Parameter" error={err('name')} hint={x.kind === 'replace' ? '* means every parameter.' : x.kind === 'add' ? 'Values it already has stay.' : undefined}>
+                <Input mono spellCheck={false} placeholder={x.kind === 'replace' ? '*' : 'id'} value={x.name} onChange={(e) => setQueryChange(i, { name: e.target.value })} />
+              </Field>
+              {x.kind === 'replace' && (
+                <Field label="Find in the value" error={err('find')}>
+                  <Input mono spellCheck={false} value={x.find ?? ''} onChange={(e) => setQueryChange(i, { find: e.target.value })} />
+                </Field>
+              )}
+              <Field label={x.kind === 'add' ? 'Value' : x.kind === 'rename' ? 'New name' : 'Replace with'} error={err('value')}>
+                <Input mono spellCheck={false} value={x.value} onChange={(e) => setQueryChange(i, { value: e.target.value })} />
+              </Field>
+            </div>
+            {x.kind === 'replace' && <SwitchField label="Regular expression" description="Groups can be used in the new text as $1, $2." checked={x.regex} onChange={(regex) => setQueryChange(i, { regex })} />}
+          </Item>
+        );
+      })}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={<Plus size={14} />} onClick={() => onChange({ replacements: [...r.replacements, newReplacement()] })}>
+          Add replacement
+        </Button>
+        <Button size="sm" icon={<Plus size={14} />} onClick={() => onChange({ queryChanges: [...r.queryChanges, newQueryChange()] })}>
+          Add query change
+        </Button>
+      </div>
+    </>
   );
 }
 

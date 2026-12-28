@@ -107,7 +107,7 @@ The hosts are created together and applied. If any draft is invalid, or a domain
 | `file_server` with `root`, `browse` | A static site with its file and listing options. `try_files` for a single-page app becomes the SPA fallback. |
 | `php_fastcgi` with `file_server` | PHP of the static site. A `try_files` of its own or `index off` keeps it as advanced routes. |
 | `templates` | Templates of the static site. |
-| `redir`, `rewrite`, `uri` and `respond` with a path, method, header or query matcher | Rules under **Rewrites and redirects**. A Caddyfile applies several `uri` lines one after another, but a host uses one rule: what follows the first rewrite is kept as an advanced route. |
+| `redir`, `rewrite`, `uri` and `respond` with a path, method, header or query matcher | Rules under **Rewrites and redirects**. A Caddyfile applies several `uri` lines one after another, but a host uses one rule. Lines in a row with the same matcher become one rule when Caddy would make their changes in the same order; otherwise what follows the first rewrite is kept as an advanced route. |
 | `request_body` with `max_size` | The largest request body, rounded up to whole KiB. |
 | `handle_errors` with `respond`, `redir`, or `rewrite` and `file_server` | Error pages. |
 | `respond` | A custom response with status, body and content type. |

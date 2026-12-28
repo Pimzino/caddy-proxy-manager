@@ -34,7 +34,7 @@ public sealed class UpstreamOptionsE2ETests
 {
     // ------------------------------------------------------------------ helpers
 
-    private sealed class Backend : IAsyncDisposable
+    internal sealed class Backend : IAsyncDisposable
     {
         private readonly WebApplication _app;
         public int Port { get; }

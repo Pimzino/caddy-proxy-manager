@@ -100,11 +100,11 @@ public sealed class WebsiteOptionsE2ETests
         await ApplyAsync(c, Static(root));
         Assert.Equal(Source, (await SendAsync(c, "/a.php")).Body);
 
-        var h = Static(root, x => x.Php = new PhpOptions { Enabled = true, Addresses = [php.Address], Env = new() { ["APP_ENV"] = "test", ["HTTP_X_USER"] = "fixed", ["PORT"] = "{http.request.port}" } });
+        var h = Static(root, x => x.Php = new PhpOptions { Enabled = true, Addresses = [php.Address], Env = new() { ["APP_ENV"] = "test", ["HTTP_X_USER"] = "fixed", ["EMPTY"] = "", ["PORT"] = "{http.request.port}" } });
         await ApplyAsync(c, h);
         var v = Vars(await SendAsync(c, "/a.php/extra/path?x=1", HttpMethod.Post, "hello", header: ("X-User", "client")));
         Assert.Equal((Path.Combine(root, "a.php"), "/a.php", "/extra/path", "x=1", "hello", root), (v["SCRIPT_FILENAME"], v["SCRIPT_NAME"], v["PATH_INFO"], v["QUERY_STRING"], v["BODY"], v["DOCUMENT_ROOT"]));
-        Assert.Equal(("test", "fixed"), (v["APP_ENV"], v["HTTP_X_USER"])); // a request header does not replace the variable
+        Assert.Equal(("test", "fixed", ""), (v["APP_ENV"], v["HTTP_X_USER"], v["EMPTY"])); // a request header does not replace the variable
         Assert.Equal("/index.php", Vars(await SendAsync(c, "/no/such/page"))["SCRIPT_NAME"]);
         Assert.Equal("/index.php", Vars(await SendAsync(c, "/photo.jpg/x.php"))["SCRIPT_NAME"]);
         var redirect = await SendAsync(c, "/shop?a=1");
@@ -185,17 +185,30 @@ public sealed class WebsiteOptionsE2ETests
         Assert.InRange((await SendAsync(c, "/a.php5")).Status, 500, 599);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3.5), "the read timeout ends the request");
         Assert.Equal(runs + 1, one.Seen.Count); // and the script is not started again
+    }
 
-        // resolve_root_symlink
-        if (OperatingSystem.IsWindows()) return; // links need a privilege there
-        one.Delay = TimeSpan.Zero;
+    [LinuxCaddyFact("creating a symbolic link needs a privilege on Windows")]
+    public async Task Links_are_resolved_for_php_and_shown_in_listings()
+    {
+        using var c = new LiveCaddy();
+        using var php = new FakeFastCgi();
+        var root = Folder(c, ("a.php", Source), ("app.js", "plain"), ("list/a.txt", "a"));
         Directory.CreateSymbolicLink(root + "-link", root);
-        (h.RootPath, h.Php!.RootPath) = (root + "-link", null);
+        await c.StartAsync();
+        var h = Static(root + "-link", x => x.Php = new PhpOptions { Enabled = true, Addresses = [php.Address] });
         await ApplyAsync(c, h);
-        Assert.Equal(root + "-link", Vars(await SendAsync(c, "/a.php5"))["DOCUMENT_ROOT"]);
-        h.Php.ResolveRootSymlink = true;
+        Assert.Equal(root + "-link", Vars(await SendAsync(c, "/a.php"))["DOCUMENT_ROOT"]);
+        h.Php!.ResolveRootSymlink = true;
         await ApplyAsync(c, h);
-        Assert.Equal(root, Vars(await SendAsync(c, "/a.php5"))["DOCUMENT_ROOT"]);
+        Assert.Equal(root, Vars(await SendAsync(c, "/a.php"))["DOCUMENT_ROOT"]);
+
+        File.CreateSymbolicLink(Path.Combine(root, "list", "link.txt"), Path.Combine(root, "app.js"));
+        h = Static(root, x => { x.Browse = true; x.Files = new WebsiteFileOptions { BrowseSort = "name" }; });
+        await ApplyAsync(c, h);
+        Assert.DoesNotContain("app.js", (await SendAsync(c, "/list/")).Body);
+        h.Files!.BrowseRevealSymlinks = true;
+        await ApplyAsync(c, h);
+        Assert.Contains("app.js", (await SendAsync(c, "/list/")).Body);
     }
 
     /// <summary>The same against PHP itself (.dev/bin/php-cgi or CM_TEST_PHP_CGI), including the check that runs when a host is saved.</summary>
@@ -285,15 +298,6 @@ public sealed class WebsiteOptionsE2ETests
         // A template in a folder the server must never publish is left out (also on a cluster node with other folders).
         h.Files = new WebsiteFileOptions { BrowseTemplatePath = Path.Combine(c.S.Paths.DataDir, "x.html") };
         Assert.Contains(await ApplyAsync(c, h), w => w.Contains("listing template was not applied"));
-
-        if (OperatingSystem.IsWindows()) return;
-        File.CreateSymbolicLink(Path.Combine(root, "list", "link.txt"), Path.Combine(root, "app.js"));
-        h.Files = new WebsiteFileOptions { BrowseSort = "name" };
-        await ApplyAsync(c, h);
-        Assert.DoesNotContain("app.js", (await SendAsync(c, "/list/")).Body);
-        h.Files.BrowseRevealSymlinks = true;
-        await ApplyAsync(c, h);
-        Assert.Contains("app.js", (await SendAsync(c, "/list/")).Body);
     }
 
     [CaddyFact]
@@ -404,8 +408,8 @@ public sealed class WebsiteOptionsE2ETests
             new() { Query = new() { ["debug"] = "*" }, Action = UrlRuleAction.Redirect, Target = "/plain" },
             new() { PathRegex = "^/blog/([0-9]{4})/(.+)$", Target = "/index.php?year={http.regexp.rule.1}&post={http.regexp.rule.2}" },
             new() { Paths = ["/api/*"], StripPrefix = "/api", SetQuery = new() { ["v"] = "2" }, DeleteQuery = ["token"] },
-            new() { Paths = ["*.asp"], StripSuffix = ".asp", FindRegex = "/+shop", ReplaceRegex = "/store" },
-            new() { Paths = ["/a/*"], Find = "/a/", Replace = "/api/" },
+            new() { Paths = ["*.asp"], StripSuffix = ".asp", Replacements = [new() { Regex = true, Find = "/+shop", Replace = "/store" }] },
+            new() { Paths = ["/a/*"], Replacements = [new() { Find = "/a/", Replace = "/api/" }] },
         ];
         await ApplyAsync(c, h);
 
@@ -430,6 +434,48 @@ public sealed class WebsiteOptionsE2ETests
         Assert.Equal("/store/x", await Echo("/shop/x.asp"));
         Assert.Equal("/api/x", await Echo("/a/x"));
         Assert.Equal("/other", await Echo("/other"));
+    }
+
+    /// <summary>(1) only the first of several changes is made; (2) braces, "$1" or the "*" parameter get another meaning; (3) the order of a kind is lost.</summary>
+    [CaddyFact]
+    public async Task Rules_with_several_replacements_and_query_changes()
+    {
+        using var c = new LiveCaddy();
+        await c.StartAsync();
+        var h = new SiteHost { Id = "echo", Kind = HostKind.Response, Domains = [Host], Tls = TlsMode.None, ResponseStatus = 200, ResponseBody = "{http.request.uri}", Compression = false };
+        async Task<string> Echo(string target, params UrlReplacement[] replacements) { h.UrlRules = [new() { Replacements = [.. replacements] }]; await ApplyAsync(c, h); return Uri.UnescapeDataString((await SendAsync(c, target)).Body); }
+        async Task<string> Query(string query, params QueryChange[] changes)
+        {
+            h.UrlRules = [new() { QueryChanges = [.. changes] }];
+            await ApplyAsync(c, h);
+            return Uri.UnescapeDataString((await SendAsync(c, "/p?" + query)).Body)["/p?".Length..];
+        }
+        static UrlReplacement Text(string find, string replace, int? limit = null) => new() { Find = find, Replace = replace, Limit = limit };
+        static UrlReplacement Re(string find, string replace) => new() { Regex = true, Find = find, Replace = replace };
+
+        Assert.Equal("/a/b/a?x=a", await Echo("/a/b/a?x=a", Text("zzz", "y")));
+        Assert.Equal("/one/two/one?x=one", await Echo("/a/b/a?x=a", Text("a", "one"), Text("b", "two")));
+        Assert.Equal("/c/c/c?x=c", await Echo("/a/b/a?x=a", Text("a", "b"), Text("b", "c"))); // each on the result of the one before
+        Assert.Equal("/z/b/a?x=z", await Echo("/a/b/a?x=a", Text("a", "z", 1)));               // path and query are counted on their own
+        Assert.Equal("/b-7/x?q=a7", await Echo("/a7/x/?q=a7", Re("a([0-9])", "b-$1"), Re("/$", "")));
+        Assert.Equal("/{id}/site.test", await Echo("/x/y", Text("x", "{id}"), Text("y", "{http.request.host}")));
+
+        static QueryChange Ch(QueryChangeKind kind, string name, string value, string? find = null, bool regex = false) => new() { Kind = kind, Name = name, Value = value, Find = find, Regex = regex };
+        Assert.Equal("b=1&c=2", await Query("a=1&c=2", Ch(QueryChangeKind.Rename, "a", "b")));
+        Assert.Equal("c=1", await Query("a=1", Ch(QueryChangeKind.Rename, "a", "b"), Ch(QueryChangeKind.Rename, "b", "c")));
+        Assert.Equal("a=1&a=2&a={x}", await Query("a=1", Ch(QueryChangeKind.Add, "a", "2"), Ch(QueryChangeKind.Add, "a", "{x}")));
+        Assert.Equal("a=one+two&b=x1", await Query("a=1+2&b=x1", Ch(QueryChangeKind.Replace, "a", "one", "1"), Ch(QueryChangeKind.Replace, "a", "two", "2")));
+        Assert.Equal("a=1-&b=2-", await Query("a=1&b=2", Ch(QueryChangeKind.Replace, "*", "$1-", "([0-9])", regex: true)));
+        Assert.Equal("a=$1", await Query("a=x", Ch(QueryChangeKind.Replace, "a", "$1", "x"))); // no group in a plain text
+        // Empty values, which the database returns as null.
+        Assert.Equal("/b?x=", await Echo("/ab?x=a", Text("a", "")));
+        h.UrlRules = [new() { SetQuery = new() { ["b"] = "" }, QueryChanges = [Ch(QueryChangeKind.Add, "c", ""), Ch(QueryChangeKind.Replace, "a", "", "1")] }];
+        await ApplyAsync(c, h);
+        Assert.Equal("/?a=&b=&c=", (await SendAsync(c, "/?a=1")).Body);
+        // Rename runs before set and add, replace after them, delete last.
+        h.UrlRules = [new() { SetQuery = new() { ["b"] = "s" }, DeleteQuery = ["c"], QueryChanges = [Ch(QueryChangeKind.Replace, "b", "S", "s"), Ch(QueryChangeKind.Add, "b", "ss"), Ch(QueryChangeKind.Rename, "a", "b")] }];
+        await ApplyAsync(c, h);
+        Assert.Equal("/?b=S&b=SS", (await SendAsync(c, "/?a=1&c=3")).Body);
     }
 
     // ------------------------------------------------------------------ error pages

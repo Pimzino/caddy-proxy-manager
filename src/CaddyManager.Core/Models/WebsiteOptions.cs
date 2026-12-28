@@ -3,6 +3,17 @@ namespace CaddyManager.Core.Models;
 // Optional settings of what a host serves. Every unset value (null, empty, false) leaves the field out of the generated
 // configuration, so Caddy's own default applies.
 
+/// <summary>The database stores an empty text as null, also inside a map; both mean "" here.</summary>
+internal static class StoredText
+{
+    public static Dictionary<string, string> NoNulls(Dictionary<string, string>? map)
+    {
+        map ??= new();
+        foreach (var key in map.Where(x => x.Value is null).Select(x => x.Key).ToList()) map[key] = "";
+        return map;
+    }
+}
+
 /// <summary>
 /// PHP for a static site: scripts are passed to a FastCGI server (php-cgi, PHP-FPM) the administrator installed and runs.
 /// As long as this object exists, script files are never sent as text: they are answered with 404 while PHP is off or not
@@ -22,10 +33,15 @@ public sealed class PhpOptions
     /// <summary>Script extensions; empty = .php. The part of the path after the script becomes PATH_INFO.</summary>
     public List<string> Extensions { get; set; } = new();
     /// <summary>Additional FastCGI variables. Values may contain request placeholders. Administrators only.</summary>
-    public Dictionary<string, string> Env { get; set; } = new();
+    public Dictionary<string, string> Env { get; set => field = StoredText.NoNulls(value); } = new();
     public int? DialTimeoutSeconds { get; set; }
     public int? ReadTimeoutSeconds { get; set; }
     public int? WriteTimeoutSeconds { get; set; }
+    /// <summary>
+    /// FastCGI needs the length of a request body. A body sent without one is read into memory up to this size to measure it,
+    /// and a longer one is refused with 411. null = Caddy's 4 KiB.
+    /// </summary>
+    public int? RequestBuffersKb { get; set; }
     /// <summary>Write what PHP sends to stderr to Caddy's log (capture_stderr).</summary>
     public bool LogErrors { get; set; }
     /// <summary>Give PHP the real folder when the root folder is a link (resolve_root_symlink).</summary>
@@ -132,9 +148,9 @@ public sealed class UrlRule
     public string? PathRegex { get; set; }
     public List<string> Methods { get; set; } = new();
     /// <summary>Header → value ("*" = present, "prefix*", "*suffix", "*part*").</summary>
-    public Dictionary<string, string> Headers { get; set; } = new();
+    public Dictionary<string, string> Headers { get; set => field = StoredText.NoNulls(value); } = new();
     /// <summary>Query parameter → value ("*" = present).</summary>
-    public Dictionary<string, string> Query { get; set; } = new();
+    public Dictionary<string, string> Query { get; set => field = StoredText.NoNulls(value); } = new();
 
     public UrlRuleAction Action { get; set; } = UrlRuleAction.Rewrite;
     /// <summary>Rewrite: new path and/or "?query". Redirect: http(s) URL or path. {http.request.uri} etc. are allowed.</summary>
@@ -144,15 +160,38 @@ public sealed class UrlRule
     /// <summary>Respond: plain text; null = no body.</summary>
     public string? Body { get; set; }
 
-    // Rewrite: changes to the path and query, applied after Target in this order.
+    // Rewrite: changes to the path and query. Caddy applies them after Target in this order: prefix, suffix, texts,
+    // regular expressions, then the query: rename, set, add, replace, delete.
     public string? StripPrefix { get; set; }
     public string? StripSuffix { get; set; }
-    /// <summary>Text to replace in path and query, and its replacement.</summary>
-    public string? Find { get; set; }
-    public string? Replace { get; set; }
-    /// <summary>Regular expression to replace in the path; the replacement may use $1.</summary>
-    public string? FindRegex { get; set; }
-    public string? ReplaceRegex { get; set; }
-    public Dictionary<string, string> SetQuery { get; set; } = new();
+    public List<UrlReplacement> Replacements { get; set; } = new();
+    /// <summary>Rename, add or replace; Caddy runs all of one kind before the next, each kind in the order of the list.</summary>
+    public List<QueryChange> QueryChanges { get; set; } = new();
+    public Dictionary<string, string> SetQuery { get; set => field = StoredText.NoNulls(value); } = new();
     public List<string> DeleteQuery { get; set; } = new();
+}
+
+/// <summary>A text replaced in path and query, or a regular expression replaced in the path (the new text may use $1).</summary>
+public sealed class UrlReplacement
+{
+    public bool Regex { get; set; }
+    public string Find { get; set => field = value ?? ""; } = "";
+    /// <summary>Empty removes what was found.</summary>
+    public string Replace { get; set => field = value ?? ""; } = "";
+    /// <summary>Text only: how many occurrences to replace; null = all.</summary>
+    public int? Limit { get; set; }
+}
+
+public enum QueryChangeKind { Add, Rename, Replace }
+
+public sealed class QueryChange
+{
+    public QueryChangeKind Kind { get; set; }
+    /// <summary>Parameter; for <see cref="QueryChangeKind.Replace"/> "*" means every parameter.</summary>
+    public string Name { get; set => field = value ?? ""; } = "";
+    /// <summary>Add: another value of the parameter. Rename: the new name. Replace: the new text ($1 with <see cref="Regex"/>).</summary>
+    public string Value { get; set => field = value ?? ""; } = "";
+    /// <summary>Replace: what to replace in the parameter's values.</summary>
+    public string? Find { get; set; }
+    public bool Regex { get; set; }
 }

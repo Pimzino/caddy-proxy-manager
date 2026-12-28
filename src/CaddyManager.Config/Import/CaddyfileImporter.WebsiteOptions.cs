@@ -105,7 +105,7 @@ public static partial class CaddyfileImporter
         var front = tries.SequenceEqual([path, dirIndex, index]) && Str(file["try_policy"]) == "first_exist_fallback";
         if (!front && !(tries.SequenceEqual([path, dirIndex]) && file["try_policy"] is null)) return false;
         if (Strings(Matcher(routes[i + 2])?["path"]) is not { } paths || !paths.SequenceEqual(split.Select(x => "*" + x)) || Single(routes[i + 2]) is not { } proxy
-            || !Only(proxy, "handler", "transport", "upstreams") || proxy["transport"] is not JsonObject t || Str(t["protocol"]) != "fastcgi"
+            || !Only(proxy, "handler", "transport", "upstreams", "request_buffers") || proxy["transport"] is not JsonObject t || Str(t["protocol"]) != "fastcgi"
             || !Only(t, "protocol", "root", "split_path", "env", "dial_timeout", "read_timeout", "write_timeout", "capture_stderr", "resolve_root_symlink")) return false;
 
         static bool On(JsonNode? n) => n is JsonValue v && v.GetValueKind() == JsonValueKind.True;
@@ -119,6 +119,7 @@ public static partial class CaddyfileImporter
         };
         foreach (var (key, set) in new (string, Action<int>)[] { ("dial_timeout", v => p.DialTimeoutSeconds = v), ("read_timeout", v => p.ReadTimeoutSeconds = v), ("write_timeout", v => p.WriteTimeoutSeconds = v) })
             if (t[key] is not null && !Set(Whole(t[key], Second), set)) return false;
+        if (proxy["request_buffers"] is { } buffers && !Set(Whole(buffers, 1024), v => p.RequestBuffersKb = v)) return false;
         if (WebsiteValidation.PhpError(p) is not null) return false;
         site.Host.Php = p;
         site.PhpRoutes.AddRange([routes[i], routes[i + 1], routes[i + 2]]);
@@ -133,11 +134,39 @@ public static partial class CaddyfileImporter
     /// applies several rewrites one after another; so only what comes before the first rewrite, that rewrite, and others of
     /// its group ("rewrite" directives exclude each other) are mapped. Later ones stay advanced routes, which run after the rules.
     /// </summary>
+    /// <summary>
+    /// The only handler, or several "uri" lines of one route as one rewrite. That is the same only when no line does something
+    /// Caddy runs before what an earlier line did.
+    /// </summary>
+    private static JsonObject? SingleHandler(JsonArray handle)
+    {
+        if (handle.Count == 1) return handle[0] as JsonObject;
+        string[] order = ["uri", "strip_path_prefix", "strip_path_suffix", "uri_substring", "path_regexp", "rename", "set", "add", "replace", "delete"];
+        var merged = new JsonObject { ["handler"] = "rewrite" };
+        var last = -1;
+        foreach (var item in handle)
+        {
+            if (item is not JsonObject h || Str(h["handler"]) != "rewrite") return null;
+            var steps = h.Where(x => x.Key is not ("handler" or "query")).Concat(h["query"] as JsonObject ?? new JsonObject())
+                .Select(x => (x.Key, x.Value, Step: Array.IndexOf(order, x.Key))).OrderBy(x => x.Step).ToList();
+            if (steps.Count == 0 || steps[0].Step < 0 || steps[0].Step < last) return null;
+            foreach (var (key, value, step) in steps)
+            {
+                var to = step < 5 ? merged : (JsonObject)(merged["query"] ??= new JsonObject());
+                if (to[key] is null) to[key] = value?.DeepClone();
+                else if (to[key] is JsonArray list && value is JsonArray more) foreach (var x in more) list.Add(x?.DeepClone());
+                else return null;
+                last = step;
+            }
+        }
+        return last < 0 ? null : merged;
+    }
+
     private static bool TryRule(JsonObject route, SiteState site)
     {
-        if (site.Advanced.Count > 0 || route["handle"] is not JsonArray { Count: 1 } handle || handle[0] is not JsonObject h) return false;
+        if (site.Advanced.Count > 0 || route["handle"] is not JsonArray handle || SingleHandler(handle) is not { } h) return false;
         // "handle /path { respond ... }" wraps the handler in a subroute.
-        if (Str(h["handler"]) == "subroute" && Flatten([new JsonObject { ["handle"] = handle.DeepClone() }]).ToList() is [{ } inner] && inner["match"] is null && inner["handle"] is JsonArray { Count: 1 } one && one[0] is JsonObject wrapped)
+        if (Str(h["handler"]) == "subroute" && Flatten([new JsonObject { ["handle"] = handle.DeepClone() }]).ToList() is [{ } inner] && inner["match"] is null && inner["handle"] is JsonArray several && SingleHandler(several) is { } wrapped)
             h = wrapped;
         var group = Str(route["group"]);
         if (site.Rewrote && (group is null || group != site.RewriteGroup)) return false;
@@ -173,19 +202,26 @@ public static partial class CaddyfileImporter
             case "rewrite":
                 if (!Only(h, "handler", "uri", "strip_path_prefix", "strip_path_suffix", "uri_substring", "path_regexp", "query")) return false;
                 (r.Target, r.StripPrefix, r.StripSuffix) = (Str(h["uri"]), Str(h["strip_path_prefix"]), Str(h["strip_path_suffix"]));
-                if (h["uri_substring"] is JsonArray subs)
-                {
-                    if (subs.Count != 1 || subs[0] is not JsonObject sub || !Only(sub, "find", "replace")) return false;
-                    (r.Find, r.Replace) = (Str(sub["find"]), Str(sub["replace"]));
-                }
-                if (h["path_regexp"] is JsonArray res)
-                {
-                    if (res.Count != 1 || res[0] is not JsonObject x) return false;
-                    (r.FindRegex, r.ReplaceRegex) = (Str(x["find"]), Str(x["replace"]));
-                }
+                foreach (var (key, regex) in new[] { ("uri_substring", false), ("path_regexp", true) })
+                    foreach (var item in h[key] as JsonArray ?? new JsonArray())
+                    {
+                        if (item is not JsonObject x || !Only(x, "find", "replace", "limit")) return false;
+                        r.Replacements.Add(new UrlReplacement { Regex = regex, Find = Str(x["find"]) ?? "", Replace = Str(x["replace"]) ?? "", Limit = Int(x["limit"]) is int limit and not 0 ? limit : null });
+                    }
                 if (h["query"] is JsonObject q)
                 {
-                    if (!Only(q, "set", "delete")) return false;
+                    if (!Only(q, "rename", "set", "add", "replace", "delete")) return false;
+                    foreach (var (key, kind) in new[] { ("rename", QueryChangeKind.Rename), ("add", QueryChangeKind.Add), ("replace", QueryChangeKind.Replace) })
+                        foreach (var item in q[key] as JsonArray ?? new JsonArray())
+                        {
+                            if (item is not JsonObject x || !Only(x, "key", "val", "search", "search_regexp", "replace")) return false;
+                            var regex = Str(x["search_regexp"]) is { Length: > 0 };
+                            r.QueryChanges.Add(new QueryChange
+                            {
+                                Kind = kind, Name = Str(x["key"]) ?? "", Value = Str(x[kind == QueryChangeKind.Replace ? "replace" : "val"]) ?? "",
+                                Find = kind == QueryChangeKind.Replace ? Str(x[regex ? "search_regexp" : "search"]) ?? "" : null, Regex = regex,
+                            });
+                        }
                     foreach (var item in q["set"] as JsonArray ?? new JsonArray()) r.SetQuery[Str(item?["key"]) ?? ""] = Str(item?["val"]) ?? "";
                     r.DeleteQuery = Strings(q["delete"]) ?? new();
                 }

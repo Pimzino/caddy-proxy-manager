@@ -63,6 +63,7 @@ A program that runs any executable as a Windows service works too, with the same
 | Longest script run (seconds) | none | Visitors get an error when PHP sends nothing for this long. `1` to `86400`. |
 | Connection timeout (seconds) | `3` | Time to connect to PHP. |
 | Upload timeout (seconds) | none | Time to pass a request on to PHP. |
+| Uploads without a stated length up to (KiB) | `4` | PHP needs the length of an upload. Browsers state it; some programs do not. Caddy then reads the upload into memory up to this size to measure it, and answers `411` when it is longer. |
 | Write PHP errors to the Caddy log | off | What PHP sends to its error output appears in the Caddy log. See [Logs](logs.md). |
 | Pass the real folder when the root folder is a link | off | For deployments that switch a link between versions. |
 

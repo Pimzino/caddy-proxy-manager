@@ -54,6 +54,12 @@ public sealed class WebsiteOptionsEndpointTests
         await Refused("errorPages[0].redirectUrl", h => h.ErrorPages = [new ErrorPage { Status = "404", Kind = ErrorPageKind.Redirect, RedirectUrl = "//evil" }]);
         await Refused("urlRules[0].target", h => h.UrlRules = [new UrlRule { Paths = ["/a"] }], HostKind.Response);
         await Refused("urlRules[0].paths", h => h.UrlRules = [new UrlRule { Paths = ["a b"], Target = "/x" }]);
+        await Refused("urlRules[0].replacements[1].find", h => h.UrlRules = [new UrlRule { Replacements = [new() { Find = "a" }, new() { Regex = true, Find = "(" }] }]);
+        await Refused("urlRules[0].replacements[0].replace", h => h.UrlRules = [new UrlRule { Replacements = [new() { Find = "a", Replace = "{env.PATH}" }] }]);
+        await Refused("urlRules[0].replacements[0].limit", h => h.UrlRules = [new UrlRule { Replacements = [new() { Find = "a", Limit = 0 }] }]);
+        await Refused("urlRules[0].queryChanges[0].value", h => h.UrlRules = [new UrlRule { QueryChanges = [new() { Kind = QueryChangeKind.Rename, Name = "a" }] }]);
+        await Refused("urlRules[0].queryChanges[0].find", h => h.UrlRules = [new UrlRule { QueryChanges = [new() { Kind = QueryChangeKind.Replace, Name = "*", Value = "x" }] }]);
+        await Refused("urlRules[0].queryChanges[0].name", h => h.UrlRules = [new UrlRule { QueryChanges = [new() { Name = "{file.C:\\x}", Value = "x" }] }]);
         await Refused("urlRules[0].pathRegex", h => h.UrlRules = [new UrlRule { PathRegex = "^/(?!x)", Target = "/x" }]);
         await Refused("urlRules[0].statusCode", h => h.UrlRules = [new UrlRule { Action = UrlRuleAction.Redirect, Target = "/x", StatusCode = 200 }]);
 

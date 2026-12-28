@@ -97,10 +97,16 @@ public static partial class WebsiteValidation
         (r.Headers, r.Query, r.SetQuery, r.DeleteQuery) = (Map(r.Headers), Map(r.Query), Map(r.SetQuery), L(r.DeleteQuery));
         r.Target = T(r.Target);
         (r.StripPrefix, r.StripSuffix) = (T(r.StripPrefix), T(r.StripSuffix));
-        if (string.IsNullOrEmpty(r.Find)) (r.Find, r.Replace) = (null, null);
-        if (string.IsNullOrEmpty(r.FindRegex)) (r.FindRegex, r.ReplaceRegex) = (null, null);
+        r.Replacements = (r.Replacements ?? []).Where(x => x is not null).ToList();
+        foreach (var x in r.Replacements) (x.Find, x.Replace, x.Limit) = (x.Find.Trim(), x.Replace.Trim(), x.Regex ? null : x.Limit);
+        r.QueryChanges = (r.QueryChanges ?? []).Where(x => x is not null).ToList();
+        foreach (var x in r.QueryChanges)
+        {
+            (x.Name, x.Value) = (x.Name.Trim(), x.Value.Trim());
+            (x.Find, x.Regex) = x.Kind == QueryChangeKind.Replace ? (T(x.Find), x.Regex) : (null, false);
+        }
         if (r.Action != UrlRuleAction.Rewrite)
-            (r.StripPrefix, r.StripSuffix, r.Find, r.Replace, r.FindRegex, r.ReplaceRegex, r.SetQuery, r.DeleteQuery) = (null, null, null, null, null, null, new(), new());
+            (r.StripPrefix, r.StripSuffix, r.Replacements, r.QueryChanges, r.SetQuery, r.DeleteQuery) = (null, null, new(), new(), new(), new());
         else r.StatusCode = null;
         if (r.Action == UrlRuleAction.Respond) r.Target = null;
         else r.Body = null;
@@ -192,15 +198,44 @@ public static partial class WebsiteValidation
                     if (!to.StartsWith('/') && !to.StartsWith('?')) return ("target", "Start the new address with / or, to change only the query, with ?.");
                     if (to.Any(c => char.IsControl(c) || c is ' ' or '#')) return ("target", "The new address may not contain spaces, # or line breaks.");
                 }
-                foreach (var (field, text) in new[] { ("target", r.Target), ("stripPrefix", r.StripPrefix), ("stripSuffix", r.StripSuffix), ("find", r.Find), ("replace", r.Replace), ("replaceRegex", r.ReplaceRegex) })
-                    if (text is not null && (ServerSecretPlaceholder().IsMatch(text) || text.Any(char.IsControl))) return (field, "Line breaks and the placeholders {file.…} and {env.…} are not allowed here.");
+                foreach (var (field, text) in new[] { ("target", r.Target), ("stripPrefix", r.StripPrefix), ("stripSuffix", r.StripSuffix) })
+                    if (text is not null && !Usable(text)) return (field, NotUsable);
                 if (r.StripPrefix is { } sp && !sp.StartsWith('/')) return ("stripPrefix", "Start the prefix with /.");
-                if (r.FindRegex is { } fr && RegexError(fr) is { } fm) return ("findRegex", fm);
-                foreach (var (n, v) in r.SetQuery) if (v.Any(char.IsControl) || ServerSecretPlaceholder().IsMatch(v)) return ("setQuery", $"'{n}': the value is not allowed.");
-                return (r.Target ?? r.StripPrefix ?? r.StripSuffix ?? r.Find ?? r.FindRegex) is null && r.SetQuery.Count == 0 && r.DeleteQuery.Count == 0
+                if (r.Replacements.Count > MaxChanges) return ("replacements", $"At most {MaxChanges} replacements.");
+                for (var i = 0; i < r.Replacements.Count; i++)
+                    if (ReplacementError(r.Replacements[i]) is { } x) return ($"replacements[{i}].{x.Field}", x.Message);
+                if (r.QueryChanges.Count > MaxChanges) return ("queryChanges", $"At most {MaxChanges} changes.");
+                for (var i = 0; i < r.QueryChanges.Count; i++)
+                    if (QueryChangeError(r.QueryChanges[i]) is { } x) return ($"queryChanges[{i}].{x.Field}", x.Message);
+                foreach (var (n, v) in r.SetQuery) if (!Usable(n) || !Usable(v)) return ("setQuery", $"'{n}': the name or value is not allowed.");
+                foreach (var n in r.DeleteQuery) if (!Usable(n)) return ("deleteQuery", NotUsable);
+                return (r.Target ?? r.StripPrefix ?? r.StripSuffix) is null && r.Replacements.Count + r.QueryChanges.Count + r.SetQuery.Count + r.DeleteQuery.Count == 0
                     ? ("target", "Enter the new address, or at least one of the changes below it.") : null;
             default: return ("action", "Choose rewrite, redirect or answer.");
         }
+    }
+
+    private const int MaxChanges = 50;
+    private const string NotUsable = "Line breaks and the placeholders {file.…} and {env.…} are not allowed here.";
+    private static bool Usable(string text) => !text.Any(char.IsControl) && !ServerSecretPlaceholder().IsMatch(text);
+
+    private static (string Field, string Message)? ReplacementError(UrlReplacement x) =>
+        x.Find.Length == 0 ? ("find", "Enter what to replace.")
+        : x.Regex && RegexError(x.Find) is { } m ? ("find", m)
+        : !x.Regex && !Usable(x.Find) ? ("find", NotUsable)
+        : !Usable(x.Replace) ? ("replace", NotUsable)
+        : x.Limit is < 1 or > 10_000 ? ("limit", "Enter 1 to 10000, or leave empty for all.") : null;
+
+    private static (string Field, string Message)? QueryChangeError(QueryChange x)
+    {
+        if (x.Kind is not (QueryChangeKind.Add or QueryChangeKind.Rename or QueryChangeKind.Replace)) return ("kind", "Choose add, rename or replace.");
+        if (x.Name.Length == 0) return ("name", "Enter the name of the parameter.");
+        if (!Usable(x.Name)) return ("name", NotUsable);
+        if (!Usable(x.Value)) return ("value", NotUsable);
+        if (x.Kind == QueryChangeKind.Rename) return x.Value.Length == 0 ? ("value", "Enter the new name.") : null;
+        if (x.Kind == QueryChangeKind.Add) return null;
+        if (string.IsNullOrEmpty(x.Find)) return ("find", "Enter what to replace.");
+        return x.Regex ? RegexError(x.Find) is { } m ? ("find", m) : null : Usable(x.Find) ? null : ("find", NotUsable);
     }
 
     /// <summary>Obvious mistakes only: Caddy compiles the expression (RE2) when the change is applied and reports the rest.</summary>
@@ -236,6 +271,7 @@ public static partial class WebsiteValidation
             if (!EnvName().IsMatch(n)) return ("env", $"'{n}' is not a variable name.");
             if (v.Length > 4000 || v.Contains('\0') || ServerSecretPlaceholder().IsMatch(v)) return ("env", $"'{n}': the value is too long, or contains {{file.…}} or {{env.…}}.");
         }
+        if (p.RequestBuffersKb is < 1 or > 1_048_576) return ("requestBuffersKb", "Enter 1 to 1048576 KiB, or leave empty for 4.");
         foreach (var (v, field) in new[] { (p.DialTimeoutSeconds, "dialTimeoutSeconds"), (p.ReadTimeoutSeconds, "readTimeoutSeconds"), (p.WriteTimeoutSeconds, "writeTimeoutSeconds") })
             if (v is < 1 or > OptionsValidation.MaxTimeoutSeconds) return (field, $"Enter 1 to {OptionsValidation.MaxTimeoutSeconds} seconds, or leave empty for the default.");
         return null;

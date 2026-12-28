@@ -816,6 +816,48 @@ async function websiteOptionsScenario() {
       return eq([h.php?.enabled, h.php?.addresses.length], [false, 2], 'stored PHP');
     });
 
+    await edit();
+    await page.eval(`__e2e.click('[role="tab"]', 'Advanced', __e2e.dialog())`);
+    await page.waitFor('the rules group', `!!${group('Rewrites and redirects')}`);
+    await open('Rewrites and redirects');
+    await page.eval(`__e2e.setLabel('Action', 'rewrite', __e2e.dialog())`);
+    await page.eval(`(() => { __e2e.set([...__e2e.dialog().querySelectorAll('input')].find((i) => i.placeholder.startsWith('/index.php')), ''); return true; })()`);
+    await page.waitFor('the changes group', `!!${group('Changes to the address')}`);
+    await open('Changes to the address');
+    await check(S, ['WEBSITE-8'], 'replacements and query changes only take space once they are added', async () =>
+      eq(await page.eval(`['Find', 'Parameter'].map((l) => [...__e2e.dialog().querySelectorAll('label')].some((x) => x.textContent.trim() === l))`), [false, false], 'fields'),
+    );
+    for (const name of ['Add replacement', 'Add replacement', 'Add query change', 'Add query change']) await page.eval(`__e2e.click('button', ${js(name)}, __e2e.dialog())`);
+    const item = (title: string) => `[...__e2e.dialog().querySelectorAll('div.rounded-md')].filter((d) => d.firstElementChild?.firstElementChild?.textContent === ${js(title)}).at(-1)`;
+    const fill = (title: string, label: string, value: string) => page.eval(`(() => { __e2e.setLabel(${js(label)}, ${js(value)}, ${item(title)}); return true; })()`);
+    await fill('Replacement 1', 'Find', '/docs/');
+    await fill('Replacement 1', 'Replace with', '/v1/docs/');
+    await fill('Replacement 1', 'Only the first', '1');
+    await fill('Query change 1', 'Change', 'rename');
+    await fill('Query change 1', 'Parameter', 'id');
+    await fill('Query change 1', 'New name', 'page');
+    await fill('Query change 2', 'Change', 'replace');
+    await fill('Query change 2', 'Parameter', '*');
+    await fill('Query change 2', 'Find in the value', '([0-9]+)');
+    await fill('Query change 2', 'Replace with', 'n$1');
+    await page.eval(`(() => { ${item('Query change 2')}.querySelector('[role="switch"]').click(); return true; })()`);
+    await saveDialog();
+    await page.waitFor('the empty replacement to be refused', `__e2e.has('Enter what to replace.')`);
+    await fill('Replacement 2', 'Replace', 'regex');
+    await fill('Replacement 2', 'Find', '/{2,}');
+    await fill('Replacement 2', 'Replace with', '/');
+    await shot(page, 'website-rule-changes');
+    await saveDialog();
+    await closed();
+    await check(S, ['WEBSITE-9'], 'several replacements and query changes are saved in the shape of the API', async () => {
+      const r = (await find()).urlRules[0];
+      return eq(
+        [r.action, r.replacements.map((x) => [x.regex, x.find, x.replace, x.limit ?? null]), r.queryChanges.map((x) => [x.kind, x.name, x.value, x.find ?? null, x.regex])],
+        ['rewrite', [[false, '/docs/', '/v1/docs/', 1], [true, '/{2,}', '/', null]], [['rename', 'id', 'page', null, false], ['replace', '*', 'n$1', '([0-9]+)', true]]],
+        'stored rule',
+      );
+    });
+
     await page.goto(`${mock.base}/settings`, `__e2e.has('More Caddy options')`, 'Settings › Caddy');
     await page.eval(`__e2e.setLabel('Largest request body (KiB)', '2048')`);
     await open('Error pages');

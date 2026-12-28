@@ -307,10 +307,14 @@ public static partial class CaddyfileImporter
     {
         if (route["handle"] is not JsonArray handlers) return;
         var rest = new JsonArray();
-        foreach (var hn in handlers)
+        bool Rule(IEnumerable<JsonNode?> some) => TryRule(new JsonObject { ["group"] = route["group"]?.DeepClone(), ["handle"] = new JsonArray(some.Select(x => x?.DeepClone()).ToArray()) }, site);
+        for (var i = 0; i < handlers.Count; i++)
         {
-            if (hn is not JsonObject h) continue;
-            if (!TryHandler(h, site, ctx) && !(rest.Count == 0 && Str(h["handler"]) == "rewrite" && TryRule(new JsonObject { ["group"] = route["group"]?.DeepClone(), ["handle"] = new JsonArray(h.DeepClone()) }, site)))
+            if (handlers[i] is not JsonObject h) continue;
+            // Several "uri" lines in a row are one rule if possible, because only the first rule that matches is used.
+            var run = rest.Count > 0 ? 0 : handlers.Skip(i).TakeWhile(x => Str(x?["handler"]) == "rewrite").Count();
+            if (run > 1 && Rule(handlers.Skip(i).Take(run))) { i += run - 1; continue; }
+            if (!TryHandler(h, site, ctx) && !(run > 0 && Rule([h])))
                 rest.Add(h.DeepClone());
         }
         if (rest.Count > 0)

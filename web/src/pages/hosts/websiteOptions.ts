@@ -1,4 +1,4 @@
-import type { CompressionOptions, ErrorPage, PhpOptions, SiteHostFields, WebsiteFileOptions, TemplateOptions, UrlRule } from '@/api/types';
+import type { CompressionOptions, ErrorPage, PhpOptions, QueryChange, SiteHostFields, TemplateOptions, UrlReplacement, UrlRule, WebsiteFileOptions } from '@/api/types';
 import type { OptionField } from '@/components/OptionFields';
 import type { FieldErrors } from '@/lib/validation';
 
@@ -9,7 +9,10 @@ export const newFiles = (): WebsiteFileOptions => ({ precompressed: [], indexNam
 export const newTemplates = (): TemplateOptions => ({ enabled: false, mimeTypes: [] });
 export const newCompression = (): CompressionOptions => ({ encodings: [], contentTypes: [] });
 export const newErrorPage = (): ErrorPage => ({ status: '404', kind: 'text', body: '', contentType: 'text/html; charset=utf-8' });
-export const newUrlRule = (): UrlRule => ({ paths: [], methods: [], headers: {}, query: {}, action: 'redirect', setQuery: {}, deleteQuery: [] });
+export const newUrlRule = (): UrlRule => ({ paths: [], methods: [], headers: {}, query: {}, action: 'redirect', replacements: [], queryChanges: [], setQuery: {}, deleteQuery: [] });
+
+export const newReplacement = (): UrlReplacement => ({ regex: false, find: '', replace: '' });
+export const newQueryChange = (): QueryChange => ({ kind: 'add', name: '', value: '', regex: false });
 
 // The server leaves out null and empty members.
 export const toPhp = (o?: PhpOptions | null) => (o ? { ...newPhp(), ...o, addresses: o.addresses ?? [] } : null);
@@ -31,6 +34,7 @@ export const PHP_FIELDS: OptionField[] = [
   seconds('readTimeoutSeconds', 'Longest script run', 'None', 'Visitors get an error when PHP sends nothing for this long.'),
   seconds('dialTimeoutSeconds', 'Connection timeout', '3', 'Time to connect to PHP.'),
   seconds('writeTimeoutSeconds', 'Upload timeout', 'None', 'Time to pass a request on to PHP.'),
+  { key: 'requestBuffersKb', label: 'Uploads without a stated length up to (KiB)', kind: 'number', min: 1, max: 1048576, placeholder: '4', hint: 'PHP needs the length, so Caddy reads such an upload into memory first. A longer one gets the error 411. Browsers state the length.' },
   { key: 'logErrors', label: 'Write PHP errors to the Caddy log', kind: 'switch', hint: 'What PHP sends to its error output.' },
   { key: 'resolveRootSymlink', label: 'Pass the real folder when the root folder is a link', kind: 'switch', hint: 'For deployments that switch a link between versions.' },
 ];
@@ -81,10 +85,6 @@ export const RULE_MORE_CONDITIONS: OptionField[] = [
 export const RULE_CHANGES: OptionField[] = [
   { key: 'stripPrefix', label: 'Remove from the beginning', kind: 'text', placeholder: '/api' },
   { key: 'stripSuffix', label: 'Remove from the end', kind: 'text', placeholder: '.html' },
-  { key: 'find', label: 'Replace text', kind: 'text', placeholder: '/docs/' },
-  { key: 'replace', label: 'with', kind: 'text', placeholder: '/v1/docs/' },
-  { key: 'findRegex', label: 'Replace a regular expression in the path', kind: 'text', placeholder: '/{2,}' },
-  { key: 'replaceRegex', label: 'with', kind: 'text', placeholder: '/' },
   { key: 'setQuery', label: 'Set query parameters', kind: 'map', placeholder: 'lang = en' },
   { key: 'deleteQuery', label: 'Remove query parameters', kind: 'chips', placeholder: 'utm_source' },
 ];
@@ -107,8 +107,17 @@ export function validateWebsite(h: SiteHostFields, e: FieldErrors) {
     if (r.action === 'redirect' && !r.target?.trim()) e[`urlRules.${i}.target`] = 'Enter a URL (http:// or https://) or a path starting with /.';
     if (r.action === 'rewrite') {
       if (r.target && !/^[/?]\S*$/.test(r.target.trim())) e[`urlRules.${i}.target`] = 'Start the new address with / or, to change only the query, with ?.';
-      else if (!r.target && !r.stripPrefix && !r.stripSuffix && !r.find && !r.findRegex && !Object.keys(r.setQuery).length && !r.deleteQuery.length)
+      else if (!r.target && !r.stripPrefix && !r.stripSuffix && !r.replacements.length && !r.queryChanges.length && !Object.keys(r.setQuery).length && !r.deleteQuery.length)
         e[`urlRules.${i}.target`] = 'Enter the new address, or at least one of the changes below it.';
+      r.replacements.forEach((x, j) => {
+        if (!x.find.trim()) e[`urlRules.${i}.replacements.${j}.find`] = 'Enter what to replace.';
+      });
+      r.queryChanges.forEach((x, j) => {
+        const at = `urlRules.${i}.queryChanges.${j}`;
+        if (!x.name.trim()) e[`${at}.name`] = 'Enter the name of the parameter.';
+        if (x.kind === 'rename' && !x.value.trim()) e[`${at}.value`] = 'Enter the new name.';
+        if (x.kind === 'replace' && !x.find?.trim()) e[`${at}.find`] = 'Enter what to replace.';
+      });
     }
   });
   if (h.kind !== 'static') return;

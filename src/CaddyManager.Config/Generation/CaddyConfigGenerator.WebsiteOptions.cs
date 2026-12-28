@@ -124,17 +124,35 @@ public static partial class CaddyConfigGenerator
         if (r.Target is { } uri) o["uri"] = EscapeLiteralBraces(uri);
         if (r.StripPrefix is { } prefix) o["strip_path_prefix"] = EscapeLiteralBraces(prefix);
         if (r.StripSuffix is { } suffix) o["strip_path_suffix"] = EscapeLiteralBraces(suffix);
-        if (r.Find is { } find) o["uri_substring"] = new JsonArray(new JsonObject { ["find"] = EscapeLiteralBraces(find), ["replace"] = EscapeLiteralBraces(r.Replace ?? "") });
-        if (r.FindRegex is { } regex) o["path_regexp"] = new JsonArray(new JsonObject { ["find"] = regex, ["replace"] = EscapeLiteralBraces(r.ReplaceRegex ?? "") });
-        if (r.SetQuery.Count > 0 || r.DeleteQuery.Count > 0)
+        List(o, "uri_substring", r.Replacements.Where(x => !x.Regex), x =>
+        {
+            var s = new JsonObject { ["find"] = EscapeLiteralBraces(x.Find), ["replace"] = EscapeLiteralBraces(x.Replace) };
+            if (x.Limit is int limit) s["limit"] = limit;
+            return s;
+        });
+        List(o, "path_regexp", r.Replacements.Where(x => x.Regex), x => new JsonObject { ["find"] = x.Find, ["replace"] = EscapeLiteralBraces(x.Replace) });
+        if (r.SetQuery.Count > 0 || r.DeleteQuery.Count > 0 || r.QueryChanges.Count > 0)
         {
             var q = new JsonObject();
+            foreach (var (kind, key) in new[] { (QueryChangeKind.Rename, "rename"), (QueryChangeKind.Add, "add") })
+                List(q, key, r.QueryChanges.Where(x => x.Kind == kind), x => new JsonObject { ["key"] = EscapeLiteralBraces(x.Name), ["val"] = EscapeLiteralBraces(x.Value) });
+            List(q, "replace", r.QueryChanges.Where(x => x.Kind == QueryChangeKind.Replace), x => new JsonObject
+            {
+                ["key"] = EscapeLiteralBraces(x.Name),
+                [x.Regex ? "search_regexp" : "search"] = x.Regex ? x.Find : EscapeLiteralBraces(x.Find ?? ""),
+                ["replace"] = EscapeLiteralBraces(x.Value),
+            });
             if (r.SetQuery.Count > 0)
                 q["set"] = new JsonArray(r.SetQuery.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => (JsonNode)new JsonObject { ["key"] = EscapeLiteralBraces(x.Key), ["val"] = EscapeLiteralBraces(x.Value) }).ToArray());
             if (r.DeleteQuery.Count > 0) q["delete"] = StringArray(r.DeleteQuery.Select(EscapeLiteralBraces));
             o["query"] = q;
         }
         return o;
+
+        static void List<T>(JsonObject to, string key, IEnumerable<T> items, Func<T, JsonObject> json)
+        {
+            if (items.Select(x => (JsonNode)json(x)).ToArray() is { Length: > 0 } list) to[key] = new JsonArray(list);
+        }
     }
 
     // ------------------------------------------------------------------ error pages
@@ -362,6 +380,7 @@ public static partial class CaddyConfigGenerator
         if (p.LogErrors) transport["capture_stderr"] = true;
         if (p.ResolveRootSymlink) transport["resolve_root_symlink"] = true;
         var proxy = new JsonObject { ["handler"] = "reverse_proxy", ["transport"] = transport };
+        if (p.RequestBuffersKb is int buffers) proxy["request_buffers"] = buffers * 1024L;
         // Another server is only tried when PHP could not be reached (always retried). Without retry_match Caddy also repeats
         // a GET that failed later, for example at the read timeout, and so would run a slow script again and again.
         if (upstreams.Count > 1)

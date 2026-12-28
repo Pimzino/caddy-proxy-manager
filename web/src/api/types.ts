@@ -317,6 +317,7 @@ export interface PhpOptions {
   dialTimeoutSeconds?: number | null;
   readTimeoutSeconds?: number | null;
   writeTimeoutSeconds?: number | null;
+  requestBuffersKb?: number | null;
   logErrors: boolean;
   resolveRootSymlink: boolean;
 }
@@ -365,6 +366,24 @@ export interface ErrorPage {
 
 export type UrlRuleAction = 'rewrite' | 'redirect' | 'respond';
 /** The first rule whose conditions all match is used. */
+export interface UrlReplacement {
+  regex: boolean;
+  find: string;
+  replace: string;
+  limit?: number | null;
+}
+
+export interface QueryChange {
+  kind: 'add' | 'rename' | 'replace';
+  /** replace: "*" = every parameter. */
+  name: string;
+  /** add: the value; rename: the new name; replace: the new text. */
+  value: string;
+  /** replace only. */
+  find?: string | null;
+  regex: boolean;
+}
+
 export interface UrlRule {
   paths: string[];
   pathRegex?: string | null;
@@ -377,10 +396,9 @@ export interface UrlRule {
   body?: string | null;
   stripPrefix?: string | null;
   stripSuffix?: string | null;
-  find?: string | null;
-  replace?: string | null;
-  findRegex?: string | null;
-  replaceRegex?: string | null;
+  /** A plain text is replaced in path and query, a regular expression in the path. limit (texts only): null/absent = all. */
+  replacements: UrlReplacement[];
+  queryChanges: QueryChange[];
   setQuery: Record<string, string>;
   deleteQuery: string[];
 }

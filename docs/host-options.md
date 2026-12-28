@@ -248,7 +248,14 @@ Rules that change or answer some of the host's requests. Each rule has condition
 | Rewrite inside the server | Changes the address before the request goes on to the locations, the backend, the files or PHP. The visitor does not see it. |
 | Answer directly | Sends a status (`403` when empty) and an optional plain text. |
 
-A rewrite sets a new address, or makes the changes under **Changes to the address**: remove text from the beginning or the end of the path, replace text or a regular expression, and set or remove query parameters.
+A rewrite sets a new address, or makes the changes under **Changes to the address**: remove text from the beginning or the end of the path, and set or remove query parameters. Two buttons add more:
+
+| Button | What it adds |
+|---|---|
+| Add replacement | Replaces a text in the path and the query, or a regular expression in the path (`$1` stands for the first group). **Only the first** limits how many times a text is replaced, counted in the path and in the query separately. |
+| Add query change | **Add a value** keeps the values the parameter already has. **Rename a parameter** moves its values to the new name. **Replace in the value** replaces a text or a regular expression; `*` as the parameter means every parameter. |
+
+Caddy makes the changes in this order: new address, beginning, end, texts, regular expressions, then the query: rename, set, add, replace, remove. Changes of the same kind run in the order of the list, each on the result of the one before.
 
 - `/index.php?page={http.regexp.rule.1}` replaces the path and the query. `/new` keeps the query. `?lang=en` keeps the path.
 - Caddy's regular expressions have no look-ahead or look-behind.
@@ -266,7 +273,7 @@ Your own pages instead of Caddy's empty error answers. The first page whose stat
 | File | An absolute path. Only this one file is sent, so embed its images and styles. The folder must be one that [may be served](static-sites.md#folders-you-can-use), and only admins can enter a network share. A script file is refused. |
 | Answer with another status | Empty keeps the status of the error. |
 
-The pages are shown for errors that Caddy finds itself: a missing or hidden file, a backend that is down, a request that is too large, and a refusal by an access list or by **Block common exploits**. Turn on **Also for errors the application sends** to replace error answers of the backend or PHP as well. This includes the answers of an API, so leave it off for hosts whose clients read the error text.
+The pages are shown for errors that Caddy finds itself: a missing or hidden file, a backend that is down, a status that every [retry](proxy-hosts.md) ended with, a request that is too large, and a refusal by an access list or by **Block common exploits**. Turn on **Also for errors the application sends** to replace error answers of the backend or PHP as well. This includes the answers of an API, so leave it off for hosts whose clients read the error text.
 
 If the file or its folder cannot be used on a server, for example on a cluster node, the page is left out there and saving shows a warning.
 
