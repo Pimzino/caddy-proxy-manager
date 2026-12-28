@@ -243,9 +243,9 @@ public static partial class CaddyConfigGenerator
 
     /// <summary>
     /// 404 for SiteHost.Files.Hidden. By request path, because file_server's "hide" is case-sensitive while Windows is not;
-    /// "hide" is set as well (<see cref="ApplyFileOptions(JsonObject, string, StaticFileOptions)"/>) to keep them out of listings.
+    /// "hide" is set as well (<see cref="ApplyFileOptions(JsonObject, string, WebsiteFileOptions)"/>) to keep them out of listings.
     /// </summary>
-    private static void AddHiddenFiles(JsonArray routes, StaticFileOptions f, Ctx ctx)
+    private static void AddHiddenFiles(JsonArray routes, WebsiteFileOptions f, Ctx ctx)
     {
         if (f.Hidden.Count == 0) return;
         static string Glob(string x) => Regex.Escape(x).Replace(@"\*", "[^/]*", StringComparison.Ordinal).Replace(@"\?", "[^/]", StringComparison.Ordinal).Replace(@"\ ", " ", StringComparison.Ordinal);
@@ -253,7 +253,7 @@ public static partial class CaddyConfigGenerator
         routes.Add(Match(new JsonObject { ["path_regexp"] = new JsonObject { ["name"] = "cpm_hidden_own", ["pattern"] = $"(?i)({string.Join("|", patterns)})[. ]*(/|$)" } }, NotFound(ctx)));
     }
 
-    private static void ApplyFileOptions(JsonObject fs, string root, StaticFileOptions f)
+    private static void ApplyFileOptions(JsonObject fs, string root, WebsiteFileOptions f)
     {
         if (f.Hidden.Count > 0)
         {
@@ -275,7 +275,7 @@ public static partial class CaddyConfigGenerator
         if (f.EtagExtensions.Count > 0) fs["etag_file_extensions"] = StringArray(f.EtagExtensions);
     }
 
-    private static void ApplyBrowseOptions(JsonObject browse, StaticFileOptions f, string label, Ctx ctx)
+    private static void ApplyBrowseOptions(JsonObject browse, WebsiteFileOptions f, string label, Ctx ctx)
     {
         if (f.BrowseSort is not null || f.BrowseDescending) browse["sort"] = f.BrowseDescending ? new JsonArray(f.BrowseSort ?? "name", "desc") : new JsonArray(f.BrowseSort!);
         if (f.BrowseLimit is int limit) browse["file_limit"] = limit;

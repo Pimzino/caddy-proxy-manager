@@ -241,7 +241,7 @@ public static partial class WebsiteValidation
         return null;
     }
 
-    public static (string Field, string Message)? FilesError(StaticFileOptions f)
+    public static (string Field, string Message)? FilesError(WebsiteFileOptions f)
     {
         foreach (var x in f.Precompressed) if (!Precompressed.Contains(x)) return ("precompressed", $"'{x}' is not one of {string.Join(", ", Precompressed)}.");
         foreach (var x in f.IndexNames) if (!PlainFileName(x) || IsScriptFile(x)) return ("indexNames", $"'{x}' is not a file name that can be served. PHP has its own index setting.");
@@ -304,7 +304,7 @@ public static partial class WebsiteValidation
     }
 
     /// <summary>Files outside the root folder that these settings make Caddy publish, with the field they come from.</summary>
-    public static IEnumerable<(string Field, string Path)> PublishedFiles(IReadOnlyList<ErrorPage> pages, StaticFileOptions? files = null)
+    public static IEnumerable<(string Field, string Path)> PublishedFiles(IReadOnlyList<ErrorPage> pages, WebsiteFileOptions? files = null)
     {
         for (var i = 0; i < pages.Count; i++)
             if (pages[i] is { Kind: ErrorPageKind.File, FilePath: { } path }) yield return ($"errorPages[{i}].filePath", path);

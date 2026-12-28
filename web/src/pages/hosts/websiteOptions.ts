@@ -1,11 +1,11 @@
-import type { CompressionOptions, ErrorPage, PhpOptions, SiteHostFields, StaticFileOptions, TemplateOptions, UrlRule } from '@/api/types';
+import type { CompressionOptions, ErrorPage, PhpOptions, SiteHostFields, WebsiteFileOptions, TemplateOptions, UrlRule } from '@/api/types';
 import type { OptionField } from '@/components/OptionFields';
 import type { FieldErrors } from '@/lib/validation';
 
 // The optional website settings (Core Models/WebsiteOptions.cs). Bounds and lists mirror WebsiteValidation; the server decides.
 
 export const newPhp = (): PhpOptions => ({ enabled: true, addresses: ['127.0.0.1:9000'], frontController: true, extensions: [], env: {}, logErrors: false, resolveRootSymlink: false });
-export const newFiles = (): StaticFileOptions => ({ precompressed: [], indexNames: [], hidden: [], etagExtensions: [], browseDescending: false, browseRevealSymlinks: false });
+export const newFiles = (): WebsiteFileOptions => ({ precompressed: [], indexNames: [], hidden: [], etagExtensions: [], browseDescending: false, browseRevealSymlinks: false });
 export const newTemplates = (): TemplateOptions => ({ enabled: false, mimeTypes: [] });
 export const newCompression = (): CompressionOptions => ({ encodings: [], contentTypes: [] });
 export const newErrorPage = (): ErrorPage => ({ status: '404', kind: 'text', body: '', contentType: 'text/html; charset=utf-8' });
@@ -13,7 +13,7 @@ export const newUrlRule = (): UrlRule => ({ paths: [], methods: [], headers: {},
 
 // The server leaves out null and empty members.
 export const toPhp = (o?: PhpOptions | null) => (o ? { ...newPhp(), ...o, addresses: o.addresses ?? [] } : null);
-export const toFiles = (o?: StaticFileOptions | null) => (o ? { ...newFiles(), ...o } : null);
+export const toFiles = (o?: WebsiteFileOptions | null) => (o ? { ...newFiles(), ...o } : null);
 export const toTemplates = (o?: TemplateOptions | null) => (o ? { ...newTemplates(), ...o } : null);
 export const toCompression = (o?: CompressionOptions | null) => (o ? { ...newCompression(), ...o } : null);
 export const toErrorPages = (list?: ErrorPage[]) => (list ?? []).map((p) => ({ ...newErrorPage(), ...p }));

@@ -321,7 +321,7 @@ export interface PhpOptions {
   resolveRootSymlink: boolean;
 }
 
-export interface StaticFileOptions {
+export interface WebsiteFileOptions {
   precompressed: string[];
   indexNames: string[];
   hidden: string[];
@@ -451,7 +451,7 @@ export interface SiteHostFields {
   browsePlainTimeFormat?: string | null;
   spaFallback: boolean;
   php?: PhpOptions | null;
-  files?: StaticFileOptions | null;
+  files?: WebsiteFileOptions | null;
   templates?: TemplateOptions | null;
 
   responseStatus: number;

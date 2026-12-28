@@ -33,7 +33,7 @@ public sealed class PhpOptions
 }
 
 /// <summary>Details of the file server of a static site.</summary>
-public sealed class StaticFileOptions
+public sealed class WebsiteFileOptions
 {
     /// <summary>"zstd", "br", "gzip": serve file.js.zst / .br / .gz next to file.js, in this order of preference.</summary>
     public List<string> Precompressed { get; set; } = new();

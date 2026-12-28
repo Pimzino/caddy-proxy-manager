@@ -55,7 +55,7 @@ public static partial class CaddyfileImporter
 
     private static void ImportFileServer(JsonObject h, SiteState site, ImportContext ctx)
     {
-        var f = new StaticFileOptions
+        var f = new WebsiteFileOptions
         {
             IndexNames = Strings(h["index_names"]) ?? new(),
             Precompressed = Strings(h["precompressed_order"]) ?? (h["precompressed"] as JsonObject)?.Select(p => p.Key).ToList() ?? new(),

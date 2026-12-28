@@ -43,9 +43,9 @@ public sealed class WebsiteOptionsEndpointTests
         await Refused("php.env", h => h.Php = new PhpOptions { Enabled = true, Addresses = ["127.0.0.1:9000"], Env = new() { ["A"] = "{file.C:\\secret.txt}" } });
         await Refused("spaFallback", h => { h.SpaFallback = true; h.Php = new PhpOptions { Enabled = true, Addresses = ["127.0.0.1:9000"] }; });
         await Refused("templates.enabled", h => { h.Templates = new TemplateOptions { Enabled = true }; h.Php = new PhpOptions { Enabled = true, Addresses = ["127.0.0.1:9000"] }; });
-        await Refused("files.hidden", h => h.Files = new StaticFileOptions { Hidden = ["../x"] });
-        await Refused("files.browseSort", h => h.Files = new StaticFileOptions { BrowseSort = "color" });
-        await Refused("files.browseTemplatePath", h => h.Files = new StaticFileOptions { BrowseTemplatePath = @"C:\Windows\x.html" });
+        await Refused("files.hidden", h => h.Files = new WebsiteFileOptions { Hidden = ["../x"] });
+        await Refused("files.browseSort", h => h.Files = new WebsiteFileOptions { BrowseSort = "color" });
+        await Refused("files.browseTemplatePath", h => h.Files = new WebsiteFileOptions { BrowseTemplatePath = @"C:\Windows\x.html" });
         await Refused("compressionOptions.gzipLevel", h => h.CompressionOptions = new CompressionOptions { GzipLevel = 12 });
         await Refused("maxRequestBodyKb", h => h.MaxRequestBodyKb = -1);
         await Refused("errorPages[0].status", h => h.ErrorPages = [new ErrorPage { Status = "200" }]);

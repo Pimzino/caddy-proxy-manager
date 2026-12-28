@@ -254,7 +254,7 @@ public sealed class WebsiteOptionsE2ETests
         Assert.Equal("index", (await SendAsync(c, "/docs/")).Body);
         Assert.Equal("secret", (await SendAsync(c, "/private/a.txt")).Body);
 
-        h.Files = new StaticFileOptions
+        h.Files = new WebsiteFileOptions
         {
             Precompressed = ["br", "gzip"], IndexNames = ["home.htm"], Hidden = ["*.bak", "/private"], EtagExtensions = ["etag"],
             BrowseSort = "size", BrowseDescending = true, BrowseLimit = 2,
@@ -273,7 +273,7 @@ public sealed class WebsiteOptionsE2ETests
         await ApplyAsync(c, h);
         Assert.Equal(["a.txt", "c.txt", "b.txt"], await List());
 
-        h.Files = new StaticFileOptions { BrowseTemplatePath = Path.Combine(root, "tpl", "list.html"), StatusCode = 503, CanonicalUris = false };
+        h.Files = new WebsiteFileOptions { BrowseTemplatePath = Path.Combine(root, "tpl", "list.html"), StatusCode = 503, CanonicalUris = false };
         await ApplyAsync(c, h);
         Assert.Equal("custom:3", (await SendAsync(c, "/list/")).Body);
         Assert.Equal((503, "plain"), ((await SendAsync(c, "/app.js")).Status, (await SendAsync(c, "/app.js")).Body));
@@ -283,12 +283,12 @@ public sealed class WebsiteOptionsE2ETests
         Assert.Equal(308, (await SendAsync(c, "/docs")).Status);
 
         // A template in a folder the server must never publish is left out (also on a cluster node with other folders).
-        h.Files = new StaticFileOptions { BrowseTemplatePath = Path.Combine(c.S.Paths.DataDir, "x.html") };
+        h.Files = new WebsiteFileOptions { BrowseTemplatePath = Path.Combine(c.S.Paths.DataDir, "x.html") };
         Assert.Contains(await ApplyAsync(c, h), w => w.Contains("listing template was not applied"));
 
         if (OperatingSystem.IsWindows()) return;
         File.CreateSymbolicLink(Path.Combine(root, "list", "link.txt"), Path.Combine(root, "app.js"));
-        h.Files = new StaticFileOptions { BrowseSort = "name" };
+        h.Files = new WebsiteFileOptions { BrowseSort = "name" };
         await ApplyAsync(c, h);
         Assert.DoesNotContain("app.js", (await SendAsync(c, "/list/")).Body);
         h.Files.BrowseRevealSymlinks = true;

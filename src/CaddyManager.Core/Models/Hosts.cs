@@ -217,7 +217,7 @@ public sealed class SiteHost : Entity
     /// <summary>PHP scripts of a static site; null = never set up (files are served as they are).</summary>
     public PhpOptions? Php { get; set; }
     /// <summary>File server and listing details of a static site; null = Caddy's defaults.</summary>
-    public StaticFileOptions? Files { get; set; }
+    public WebsiteFileOptions? Files { get; set; }
     public TemplateOptions? Templates { get; set; }
 
     // ---- Response
