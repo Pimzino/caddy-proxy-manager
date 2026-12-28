@@ -522,10 +522,10 @@ public sealed class UpstreamOptionsE2ETests
     }
 
     /// <summary>
-    /// (1) connections kept for all upstreams together are not limited; (2) TCP probes cannot be turned off; (3) controls.
+    /// (1) connections kept for all upstreams together are not limited; (2) CONTROL: without the option both stay open.
     /// </summary>
     [CaddyFact]
-    public async Task Idle_connections_and_probes()
+    public async Task Idle_connections_in_total()
     {
         await using var a = await Backend.StartAsync(ctx => ctx.Response.WriteAsync(ctx.Connection.Id));
         await using var b = await Backend.StartAsync(ctx => ctx.Response.WriteAsync(ctx.Connection.Id));
@@ -534,10 +534,16 @@ public sealed class UpstreamOptionsE2ETests
         Assert.Equal(6, (await BodiesAsync(c, "one.test", 6)).Distinct().Count()); // the other upstream's connection pushes each one out
         Assert.Equal(2, (await BodiesAsync(c, "off.test", 6)).Distinct().Count());
 
-        if (!OperatingSystem.IsLinux()) return; // the kernel's timer of a connection is only visible there
+    }
+
+    /// <summary>TCP probes cannot be turned off, or are off although an interval is set.</summary>
+    [LinuxCaddyFact("The keep-alive timer of a connection is only visible on Linux (/proc/net/tcp).")]
+    public async Task Tcp_probes_can_be_turned_off()
+    {
+        SiteHost Probe(string name, int seconds, int port) { var h = Host(name, port); h.UpstreamOptions = Opt(o => o.KeepAliveProbeSeconds = seconds); return h; }
         await using var p = await Backend.StartAsync();
         await using var q = await Backend.StartAsync();
-        using var d = await RunAsync([Make("none.test", o => o.KeepAliveProbeSeconds = -1, p.Port), Make("probes.test", o => o.KeepAliveProbeSeconds = 7, q.Port)]);
+        using var d = await RunAsync([Probe("none.test", -1, p.Port), Probe("probes.test", 7, q.Port)]);
         await SendAsync(d, "none.test");
         await SendAsync(d, "probes.test");
         // Caddy's side of the connection: remote port = the backend; field 5 is "timer:when", timer 02 = keep-alive.
@@ -588,10 +594,9 @@ public sealed class UpstreamOptionsE2ETests
     /// The name has an IPv6 address that never answers and a working IPv4 address. (1) with -1, IPv4 is tried only after IPv6
     /// gave up; (2) CONTROL: by default it is tried after 300 ms.
     /// </summary>
-    [CaddyFact]
+    [LinuxCaddyFact("Needs a listener that ignores connections; Windows refuses them instead.")]
     public async Task Address_families_are_tried_one_after_the_other()
     {
-        if (!OperatingSystem.IsLinux()) return; // needs a listener that ignores connections; Windows refuses them instead
         await using var v4 = await Backend.StartAsync();
         using var v6 = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
         v6.Bind(new IPEndPoint(IPAddress.IPv6Loopback, v4.Port));
