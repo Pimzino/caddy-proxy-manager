@@ -302,7 +302,10 @@ public static partial class CaddyConfigGenerator
         {
             if (Services.CaddyStorage.StaticRootProblem(WebsiteValidation.FolderOf(template), ctx.Input.Settings, ctx.Input.Paths) is { } problem)
                 ctx.Warn($"Host '{label}': the listing template was not applied: {problem.Message}");
-            else browse["template_file"] = template;
+            // With backslashes Caddy names the template after the whole path (path.Base in browse.go makeBrowseTemplate) while
+            // Go names the parsed file "list.html", so the listing stays empty. Windows accepts forward slashes.
+            // https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/fileserver/browse.go
+            else browse["template_file"] = template.Replace('\\', '/');
         }
     }
 
