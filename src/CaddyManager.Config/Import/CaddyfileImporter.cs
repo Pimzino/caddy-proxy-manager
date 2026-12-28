@@ -79,7 +79,9 @@ public static partial class CaddyfileImporter
             foreach (var key in server.Select(p => p.Key))
             {
                 if (key is "listen" or "routes" or "tls_connection_policies" or "logs" or "automatic_https") continue;
-                ctx.Warn($"Server option '{key}' ({name}) is not imported; global server options can be set under Settings > Caddy > Server options JSON.");
+                ctx.Warn(ServerSettings.TryGetValue(key, out var setting)
+                    ? $"Server option '{key}' ({name}: {Compact(server[key])}) is not imported; it is one setting for all hosts: Settings > Caddy > {setting}."
+                    : $"Server option '{key}' ({name}) is not imported; global server options can be set under Settings > Caddy > Server options JSON.");
             }
             if (server["routes"] is not JsonArray routes) continue;
             var sni = ConnectionPolicyTags(server);
@@ -108,6 +110,7 @@ public static partial class CaddyfileImporter
                     }
                 }
                 var draft = ImportSite(domains, route, isHttp, IsLogged(server, domains), tls, sni, ctx);
+                if (!isHttp) ImportTlsOptions(draft, server, tls, ctx);
                 ctx.Drafts.Add(draft);
             }
         }
@@ -115,6 +118,51 @@ public static partial class CaddyfileImporter
         CheckConflicts(ctx, existingHosts);
         foreach (var d in ctx.Drafts) ModelValidation.Normalize(d);
         return ctx.Result();
+    }
+
+    /// <summary>Server options that have a setting of their own, and where it is.</summary>
+    private static readonly Dictionary<string, string> ServerSettings = new(StringComparer.Ordinal)
+    {
+        ["listener_wrappers"] = "Connections and metrics (PROXY protocol)", ["client_ip_headers"] = "Connections and metrics",
+        ["read_timeout"] = "Connections and metrics", ["read_header_timeout"] = "Connections and metrics", ["write_timeout"] = "Connections and metrics",
+        ["idle_timeout"] = "Connections and metrics", ["keepalive_interval"] = "Connections and metrics", ["keepalive_idle"] = "Connections and metrics",
+        ["keepalive_count"] = "Connections and metrics", ["enable_full_duplex"] = "Connections and metrics", ["metrics"] = "Connections and metrics",
+        ["trusted_proxies"] = "Trusted proxies", ["strict_sni_host"] = "TLS",
+    };
+
+    private static readonly Dictionary<string, string> TlsSettings = new(StringComparer.Ordinal)
+    {
+        ["encrypted_client_hello"] = "TLS (Encrypted ClientHello)", ["disable_ocsp_stapling"] = "Certificate options",
+    };
+
+    /// <summary>
+    /// The site's connection policy and automation policy → SiteHost.TlsOptions. A key type of the policy for all other
+    /// names is a global option and named in a warning.
+    /// </summary>
+    private static void ImportTlsOptions(SiteHost d, JsonObject server, TlsInfo tls, ImportContext ctx)
+    {
+        var o = new HostTlsOptions();
+        var policies = (server["tls_connection_policies"] as JsonArray)?.OfType<JsonObject>() ?? [];
+        if (policies.FirstOrDefault(p => (p["match"]?["sni"] as JsonArray)?.Select(Str).Any(x => x is not null && d.Domains.Contains(x, StringComparer.OrdinalIgnoreCase)) == true) is { } policy)
+        {
+            static List<string> List(JsonNode? n) => (n as JsonArray)?.Select(Str).Where(x => x is not null).Select(x => x!).ToList() ?? [];
+            (o.MinVersion, o.MaxVersion) = (Str(policy["protocol_min"]), Str(policy["protocol_max"]));
+            (o.CipherSuites, o.Curves, o.Alpn) = (List(policy["cipher_suites"]), List(policy["curves"]), List(policy["alpn"]));
+            var rest = policy.Select(p => p.Key).Where(k => k is not ("match" or "certificate_selection" or "protocol_min" or "protocol_max" or "cipher_suites" or "curves" or "alpn")).ToList();
+            if (rest.Count > 0)
+            {
+                ctx.Warn($"'{d.Domains[0]}': the TLS options {string.Join(", ", rest)} are not imported.");
+                ctx.Unmapped.Add($"({d.Domains[0]}) tls: {Compact(policy)}");
+            }
+        }
+        if (d.Domains.Select(x => tls.Policies.GetValueOrDefault(x)).FirstOrDefault(x => x is not null) is { } automation)
+        {
+            o.KeyType = Str(automation["key_type"]);
+            o.OnDemand = automation["on_demand"] is JsonValue v && v.GetValueKind() == JsonValueKind.True;
+            if (o.OnDemand)
+                ctx.Warn($"'{d.Domains[0]}' obtains certificates on demand. Set the permission URL{(tls.Permission is null ? "" : $" ({tls.Permission})")} under Settings > Caddy > TLS before you import it.");
+        }
+        d.TlsOptions = o; // Normalize drops it when nothing is set
     }
 
     // ------------------------------------------------------------------ site
@@ -271,6 +319,11 @@ public static partial class CaddyfileImporter
                 return AddLogLevel(d, ["*"], level);
             case "timeouts":
                 return TryTimeouts(h, d);
+            case "log_append" when h.All(p => p.Key is "handler" or "key" or "value"):
+                var field = new AccessLogField { Name = Str(h["key"]) ?? "", Value = Str(h["value"]) ?? "" };
+                if (OptionsValidation.LogFieldError(field) is not null || d.AccessLogFields.Any(f => f.Name == field.Name)) return false;
+                d.AccessLogFields.Add(field);
+                return true;
             case "encode":
                 d.Compression = true;
                 return true;
@@ -664,24 +717,36 @@ public static partial class CaddyfileImporter
 
     // ------------------------------------------------------------------ servers / TLS
 
-    private sealed record TlsInfo(HashSet<string> InternalSubjects, Dictionary<string, (string Cert, string Key)> LoadFiles);
+    private sealed record TlsInfo(HashSet<string> InternalSubjects, Dictionary<string, (string Cert, string Key)> LoadFiles)
+    {
+        /// <summary>Automation policy by subject.</summary>
+        public Dictionary<string, JsonObject> Policies { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>The on-demand permission endpoint.</summary>
+        public string? Permission { get; set; }
+    }
 
     private static TlsInfo ReadTls(JsonObject? tls, ImportContext ctx)
     {
         var info = new TlsInfo(new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, (string, string)>(StringComparer.Ordinal));
         if (tls is null) return info;
+        info.Permission = Str(tls["automation"]?["on_demand"]?["permission"]?["endpoint"]);
+        foreach (var key in (tls["automation"] as JsonObject)?.Select(p => p.Key).Where(k => k is not ("policies" or "on_demand")) ?? [])
+            ctx.Warn($"The certificate setting '{key}' ({Compact(tls["automation"]![key])}) is not imported; set it under Settings > Caddy > Certificate options.");
         if (tls["automation"]?["policies"] is JsonArray policies)
         {
             foreach (var p in policies.OfType<JsonObject>())
             {
                 var issuers = (p["issuers"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
                 var subjects = (p["subjects"] as JsonArray)?.Select(Str).Where(x => x is not null).Select(x => x!).ToList() ?? [];
+                foreach (var subject in subjects) info.Policies.TryAdd(subject, p);
+                if (subjects.Count == 0 && Str(p["key_type"]) is { } keyType)
+                    ctx.Warn($"The key type '{keyType}' for all certificates is not imported; set it under Settings > Caddy > Certificate options.");
                 if (issuers.Any(i => Str(i["module"]) == "internal"))
                 {
                     foreach (var s in subjects) info.InternalSubjects.Add(s);
                     if (subjects.Count == 0) ctx.Warn("A global 'local_certs'/internal issuer is not imported; choose Internal TLS per host instead.");
                 }
-                else if (issuers.Any(i => i.Any(k => k.Key is not ("module"))) || p.Any(k => k.Key is not ("subjects" or "issuers")))
+                else if (issuers.Any(i => i.Any(k => k.Key is not ("module"))) || p.Any(k => k.Key is not ("subjects" or "issuers" or "key_type" or "on_demand")))
                 {
                     ctx.Warn("ACME settings from the Caddyfile (e-mail, CA, DNS challenge, ...) are not imported; configure them under Settings > Caddy.");
                     ctx.Unmapped.Add($"(tls automation) {Compact(p)}");
@@ -715,7 +780,7 @@ public static partial class CaddyfileImporter
         }
         foreach (var key in tls.Select(p => p.Key).Where(k => k is not ("automation" or "certificates")))
         {
-            ctx.Warn($"TLS app option '{key}' is not imported.");
+            ctx.Warn($"TLS app option '{key}' is not imported" + (TlsSettings.TryGetValue(key, out var setting) ? $"; set it under Settings > Caddy > {setting}." : "."));
             ctx.Unmapped.Add($"(tls) {key}: {Compact(tls[key])}");
         }
         return info;

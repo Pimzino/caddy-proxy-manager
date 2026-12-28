@@ -18,6 +18,7 @@ public sealed record SettingsSecrets
     public string? RedisPassword { get; init; }
     public string? RedisEncryptionKey { get; init; }
     public string? StorageJson { get; init; }
+    public string? TracingHeaders { get; init; }
     /// <summary>Wire names of the secrets that could not be decrypted.</summary>
     public List<string> Undecryptable { get; init; } = new();
 
@@ -47,6 +48,7 @@ public sealed record SettingsSecrets
             RedisPassword = Get(s.RedisPasswordProtected, "redisPassword"),
             RedisEncryptionKey = Get(s.RedisEncryptionKeyProtected, "redisEncryptionKey"),
             StorageJson = Get(s.StorageJsonProtected, "storageJson"),
+            TracingHeaders = Get(s.TracingHeadersProtected, "tracingHeaders"),
             Undecryptable = failed,
         };
     }
@@ -103,6 +105,7 @@ public sealed record SettingsSecrets
         foreach (var v in DnsProviderSecrets.Values) Add(v);
         Add(RedisPassword);
         Add(RedisEncryptionKey);
+        foreach (var pair in (TracingHeaders ?? "").Split(',')) Add(pair[(pair.IndexOf('=') + 1)..].Trim());
         if (CaddyJson.ParseObject(StorageJson, out _) is { } storage)
             foreach (var (key, value) in storage)
                 if (key != "module") CollectStrings(value, Add);

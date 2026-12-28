@@ -366,7 +366,7 @@ type BinarySettingsBody = MockState['binarySettings'];
 
 /** GET /api/settings/caddy: secrets never returned; raw config values hidden from non-admins (SPEC round 2). */
 function caddySettingsOut(s: MockState) {
-  const out = stripRound3Secrets(stripSecret(stripSecret(s.caddySettings, 'eabMacKey'), 'acmeIssuerJson')) as Partial<CaddySettings>;
+  const out = stripRound3Secrets(stripSecret(stripSecret(stripSecret(s.caddySettings, 'eabMacKey'), 'acmeIssuerJson'), 'tracingHeaders')) as Partial<CaddySettings>;
   if (!isAdminSession(s)) {
     delete out.rawCaddyfile;
     delete out.serverOptionsJson;
@@ -443,6 +443,7 @@ const BLANK_HOST: SiteHostFields = {
   blockExploits: false,
   accessLog: false,
   accessLogLevels: [],
+  accessLogFields: [],
   responseHeaders: [],
   upstreams: [],
   loadBalancing: 'roundRobin',
@@ -973,8 +974,8 @@ const routes: [string, string, Handler][] = [
   }],
   ['PUT', '/api/settings/caddy', (c, s) => {
     requireRole(s, 'admin');
-    const b = c.body as CaddySettings & { eabMacKey?: string | null; acmeIssuerJson?: string | null };
-    const { eabMacKey, acmeIssuerJson, hasEabMacKey: _h, hasAcmeIssuerJson: _a, ...rest } = b;
+    const b = c.body as CaddySettings & { eabMacKey?: string | null; acmeIssuerJson?: string | null; tracingHeaders?: string | null };
+    const { eabMacKey, acmeIssuerJson, tracingHeaders, hasEabMacKey: _h, hasAcmeIssuerJson: _a, hasTracingHeaders: _t, ...rest } = b;
     const errors: Record<string, string[]> = {};
     for (const [k, v] of [['ExtraAppsJson', rest.extraAppsJson], ['TlsConnectionPolicyJson', rest.tlsConnectionPolicyJson], ['AcmeIssuerJson', acmeIssuerJson]] as const) {
       if (!v) continue;
@@ -989,6 +990,9 @@ const routes: [string, string, Handler][] = [
         errors[k] = [`Invalid JSON: ${(e as Error).message}`];
       }
     }
+    // OptionsValidation (excerpt).
+    if (rest.tracing?.enabled && !rest.tracing.endpoint) errors['tracing.endpoint'] = ['Enter the address of the OpenTelemetry collector.'];
+    if (rest.tls?.minVersion === 'tls1.3' && rest.tls.maxVersion === 'tls1.2') errors['tls.maxVersion'] = ['The newest version must not be older than the oldest one.'];
     // ModelValidation: HTTP-01 and TLS-ALPN-01 may both be off only when DNS-01 can validate (default DNS challenge with a
     // provider, or challenges.dns in the ACME issuer JSON).
     const issuerText = acmeIssuerJson === undefined || acmeIssuerJson === null ? (s.caddySettings as { acmeIssuerJson?: string }).acmeIssuerJson : acmeIssuerJson;
@@ -1020,6 +1024,7 @@ const routes: [string, string, Handler][] = [
         Object.assign(s.caddySettings, round3Rest);
         secret(s.caddySettings, 'eabMacKey', eabMacKey, 'hasEabMacKey');
         secret(s.caddySettings, 'acmeIssuerJson', acmeIssuerJson, 'hasAcmeIssuerJson');
+        secret(s.caddySettings, 'tracingHeaders', tracingHeaders, 'hasTracingHeaders');
         return caddySettingsOut(s);
       });
     } catch (err) {

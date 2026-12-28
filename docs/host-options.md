@@ -58,6 +58,20 @@ The TLS tab chooses the certificate and how HTTP and HTTPS behave.
 - With **Automatic (ACME)**, **ACME challenge** chooses how the CA checks that you control the names: **Default** (the challenge set in **Settings › Caddy**), **HTTP-01 / TLS-ALPN-01** or **DNS-01**. **DNS-01** is available once a DNS provider is set up. Wildcard names need DNS-01, because a public CA issues wildcards only over DNS. See [ACME](acme.md).
 - With **Custom certificate**, the editor warns when the certificate does not cover every domain name, or has expired. See [Certificates](certificates.md).
 
+### TLS options
+
+**TLS options of this host** is collapsed, because few hosts need it. An empty field uses the value from **Settings › Caddy**.
+
+| Field | Description |
+|---|---|
+| Oldest TLS version, Newest TLS version | **TLS 1.2** or **TLS 1.3**. |
+| HTTP versions | **HTTP/2** and **HTTP/1.1**. |
+| Key exchange groups, Cipher suites for TLS 1.2 | The accepted groups and suites. |
+| Key type of the certificate | For ACME and Internal CA certificates. |
+| Obtain certificates on demand | Requests a certificate at the first visit to a name. Needs a permission URL. See [On-demand certificates](caddy-options.md#on-demand-certificates). |
+
+When hosts have different TLS options, turn on **Require the same name in TLS and HTTP**. See [More Caddy options](caddy-options.md#tls).
+
 ### Force HTTPS
 
 **Force HTTPS** is on by default. Caddy answers `http://` requests with a permanent redirect (308) to `https://` on the same name and path. The redirect uses the **Public HTTPS port** from **Settings › Caddy** when it is set, otherwise the HTTPS port; port 443 is left out of the address.
@@ -190,6 +204,10 @@ With **Access log** on, **Log level by path** sets the level of the log entries 
 - [Traffic statistics](traffic-statistics.md) count every request, including those left out with **Debug**.
 - Up to 50 rules per host. Each path may appear only once.
 - The rules need Caddy `v2.11.8` or later. With an older Caddy they are not applied, and saving shows a warning.
+
+### Extra log fields
+
+With the access log on, **Extra log fields** adds fields to every line of this host's access log. A field has a name (letters, digits, `_`, `-` and `.`) and a value of at most 500 characters: a text, or a Caddy placeholder such as `{http.request.uuid}` or `{http.request.header.X-Request-Id}`. Placeholders for passwords, cookies, files and environment variables are refused, because they would write secrets to the log. A host can have 20 fields.
 
 ### Idle timeouts
 

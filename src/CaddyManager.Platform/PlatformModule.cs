@@ -24,6 +24,7 @@ public static class PlatformModule
         services.AddSingleton<ICaddyBinaryManager>(sp => sp.GetRequiredService<CaddyBinaryManager>());
         services.AddSingleton<ICaddyHost>(CreateHost);
         services.AddSingleton<CaddyEnvironmentSync>();
+        services.AddHostedService<CaddyEnvironmentWatcher>();
         services.AddSingleton<PowerShellRunner>();
         services.AddSingleton<ReadinessService>();
         services.AddSingleton<IReadinessService>(sp => sp.GetRequiredService<ReadinessService>());

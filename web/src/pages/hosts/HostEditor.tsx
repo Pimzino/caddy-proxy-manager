@@ -3,9 +3,10 @@ import { Link } from 'react-router';
 import { AlertTriangle, Globe, KeyRound, Lock, LockOpen, Plus, ShieldCheck, Trash2, Wand2 } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { useAccessLists, useBinaryOverview, useCaddySettings, useCertificates, useDnsProviders, useSaveHost } from '@/api/hooks';
-import type { AccessLogLevel, HeaderOp, HostKind, ProxyLocation, SiteHost, SiteHostFields } from '@/api/types';
+import type { AccessLogLevel, HeaderOp, HostKind, HostTlsOptions, ProxyLocation, SiteHost, SiteHostFields } from '@/api/types';
 import { useAuth } from '@/auth';
 import { useFeedback } from '@/components/feedback';
+import { countSet, OptionFields, OptionGroup } from '@/components/OptionFields';
 import {
   Badge,
   Button,
@@ -27,6 +28,7 @@ import {
 } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import { isValidSiteDomain, serverFieldErrors, type FieldErrors } from '@/lib/validation';
+import { HOST_TLS_FIELDS } from '@/pages/settings/caddyOptions';
 import {
   certCovers,
   HEADER_ACTIONS,
@@ -766,9 +768,54 @@ function TlsTab({ form, set, errors, locked }: { form: SiteHostFields; set: Sett
               .
             </p>
           )}
+          {form.tls !== 'none' && <HostTlsOptionsGroup form={form} set={set} errors={errors} permissionUrl={settings.data?.tls.onDemandPermissionUrl} loaded={!!settings.data} />}
         </fieldset>
       </Section>
     </div>
+  );
+}
+
+const NO_TLS_OPTIONS: HostTlsOptions = { minVersion: null, maxVersion: null, cipherSuites: [], curves: [], alpn: [], keyType: null, onDemand: false };
+
+/** TLS options of this host that differ from Settings › Caddy › TLS; collapsed, because few hosts need them. */
+function HostTlsOptionsGroup({ form, set, errors, permissionUrl, loaded }: { form: SiteHostFields; set: Setter; errors: FieldErrors; permissionUrl?: string | null; loaded: boolean }) {
+  const values = { ...NO_TLS_OPTIONS, ...form.tlsOptions };
+  const issued = form.tls === 'acme' || form.tls === 'internal';
+  const fields = issued ? HOST_TLS_FIELDS : HOST_TLS_FIELDS.filter((f) => f.key !== 'keyType');
+  const change = (key: string, value: unknown) => set('tlsOptions', { ...values, [key]: value });
+  return (
+    <OptionGroup
+      title="TLS options of this host"
+      summary="versions, ciphers, on-demand certificates"
+      count={countSet(fields, values as unknown as Record<string, unknown>) + (issued && values.onDemand ? 1 : 0)}
+      error={Object.keys(errors).some((k) => k.startsWith('tlsOptions'))}
+    >
+      <OptionFields fields={fields} values={values as unknown as Record<string, unknown>} onChange={change} errors={errors} prefix="tlsOptions" />
+      {issued && (
+        <div>
+          <SwitchField
+            label="Obtain certificates on demand"
+            description={
+              loaded && !permissionUrl ? (
+                <>
+                  Needs a permission URL first:{' '}
+                  <Link to="/settings" className="text-accent-text hover:underline">
+                    Settings › Caddy › TLS
+                  </Link>
+                  .
+                </>
+              ) : (
+                'Caddy requests a certificate at the first visit to a name, after asking the permission URL. Use it with a wildcard domain when you do not know the names in advance.'
+              )
+            }
+            checked={values.onDemand}
+            disabled={loaded && !permissionUrl && !values.onDemand}
+            onChange={(v) => change('onDemand', v)}
+          />
+          {errors['tlsOptions.onDemand'] && <p className="mt-1 text-xs text-danger">{errors['tlsOptions.onDemand']}</p>}
+        </div>
+      )}
+    </OptionGroup>
   );
 }
 
@@ -1174,6 +1221,24 @@ function AdvancedTab({
           onChange={(v) => set('accessLog', v)}
         />
         {form.accessLog && <AccessLogLevelRules form={form} set={set} errors={errors} />}
+        {form.accessLog && (
+          <Field
+            label="Extra log fields"
+            error={errors.accessLogFields}
+            hint="Added to every line of this host’s access log. A value is a text or a placeholder, such as {http.request.uuid} or {http.request.header.X-Request-Id}."
+          >
+            <KeyValueEditor
+              rows={form.accessLogFields}
+              onChange={(rows) => set('accessLogFields', rows)}
+              newRow={() => ({ name: '', value: '' })}
+              namePlaceholder="request_id"
+              valuePlaceholder="{http.request.uuid}"
+              addLabel="Add field"
+              errors={errors}
+              errorPrefix="accessLogFields"
+            />
+          </Field>
+        )}
       </Section>
       <Section
         title="Idle timeouts and transfer limits"

@@ -289,6 +289,14 @@ public sealed partial class ReadinessService(
                 OptionalNote = "HTTP/3 is optional: remote clients that cannot reach UDP " + caddy.HttpsPort.ToString(System.Globalization.CultureInfo.InvariantCulture) +
                                " use HTTP/2 instead. Browsers on this server itself are not filtered by its firewall and can still use HTTP/3.",
             });
+        if (caddy.Server is { Metrics: true, MetricsListen: { } metrics } && metrics.LastIndexOf(':') is > 0 and var colon
+            && int.TryParse(metrics[(colon + 1)..], out var metricsPort)
+            && !(IPAddress.TryParse(metrics[..colon].Trim('[', ']'), out var metricsIp) && IPAddress.IsLoopback(metricsIp)))
+            list.Add(new()
+            {
+                CheckId = $"firewall.tcp{metricsPort}", DisplayName = "Caddy Proxy Manager - Caddy metrics (TCP-In)", Protocol = "TCP",
+                Port = metricsPort, Purpose = "Caddy metrics (/metrics, allowed clients only)", Program = paths.CaddyExe, Service = AppPaths.CaddyServiceName,
+            });
         var uiLoopback = IPAddress.TryParse(ui.BindAddress, out var bind) && IPAddress.IsLoopback(bind);
         if (!uiLoopback)
         {
@@ -670,7 +678,7 @@ public sealed partial class ReadinessService(
             Remediation = "Download the GPO script (Readiness page → GPO script) and run it as a Domain Admin.",
             Script = BuildGpoScript(sys),
         };
-        if (ctx.EnabledHosts.Any(h => h.Tls == TlsMode.Internal))
+        if (ctx.EnabledHosts.Any(h => h.Tls == TlsMode.Internal) || ctx.Caddy.InternalCa.AcmeServerHost is not null)
             yield return new ReadinessCheck
             {
                 Id = "domain.internalca", Category = "Domain", Title = "Internal CA root distribution", Status = CheckStatus.Info,
@@ -1153,7 +1161,7 @@ public sealed partial class ReadinessService(
                 Fixable = status.BinaryInstalled,
             };
         var problems = new List<string>();
-        var expected = WindowsServiceCaddyHost.Definition(paths, ctx.Binary);
+        var expected = WindowsServiceCaddyHost.Definition(paths, ctx.Binary, extra: services.GetService<ICaddyEnvironmentSource>()?.GetVariables());
         if (reg.Start != 2) problems.Add($"start type is {reg.StartTypeDisplay} (Automatic expected)");
         if (!reg.IsLocalSystem) problems.Add($"runs as '{reg.ObjectName}' (LocalSystem expected)");
         if (!string.Equals(reg.ImagePath?.Trim(), expected.BinaryPathName, StringComparison.OrdinalIgnoreCase))
@@ -1307,7 +1315,7 @@ public sealed partial class ReadinessService(
             ComputerName = Environment.MachineName,
             ComputerDn = dn,
             Rules = ctx.Rules,
-            InternalCaUsed = ctx.EnabledHosts.Any(h => h.Tls == TlsMode.Internal),
+            InternalCaUsed = ctx.EnabledHosts.Any(h => h.Tls == TlsMode.Internal) || ctx.Caddy.InternalCa.AcmeServerHost is not null,
             InternalRootPath = InternalRootPath,
             ProductVersion = typeof(ReadinessService).Assembly.GetName().Version?.ToString(3) ?? "",
         });

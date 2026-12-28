@@ -78,9 +78,9 @@ The **Alert rule** column names the switch in **Administration › Notifications
 | Caddy is not installed and the automatic installation failed | Error | When the manager starts, Caddy is missing and could not be downloaded, for example on a server without internet access. | **Caddy is installed** | Caddy is down |
 | Registering the Caddy Windows service failed | Error | The Caddy service could not be created. | — | Caddy is down |
 | Caddy failed to start / Caddy failed to restart | Error | When the manager started, it could not start Caddy, or could not restart it to apply changed service settings. | With the Caddy-down event above. | Caddy is down |
-| Updating the Caddy service environment (outbound proxy) failed | Warning | The outbound proxy settings could not be passed to the Caddy service. | — | Caddy is down |
-| Caddy did not restart after its outbound proxy settings changed | Error | Caddy failed to restart after a proxy change. | With the Caddy-down event above. | Caddy is down |
-| Caddy was restarted to apply its outbound proxy settings | Info | Caddy was restarted after a proxy change. | — | none |
+| Updating the Caddy service environment failed | Warning | The outbound proxy or OpenTelemetry settings could not be passed to the Caddy service. | — | Caddy is down |
+| Caddy did not restart after its environment changed | Error | Caddy failed to restart after a change of the outbound proxy or OpenTelemetry settings. | With the Caddy-down event above. | Caddy is down |
+| Caddy was restarted to apply its new environment | Info | Caddy was restarted after a change of the outbound proxy or OpenTelemetry settings. | — | none |
 
 ### Configuration and backups
 

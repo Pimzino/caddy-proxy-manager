@@ -72,6 +72,7 @@ export interface MockState {
     redisPassword?: string;
     redisEncryptionKey?: string;
     storageJson?: string;
+    tracingHeaders?: string;
   };
   binarySettings: BinarySettings;
   notificationSettings: NotificationSettings & { smtpPassword?: string; oAuthClientSecret?: string };
@@ -108,6 +109,8 @@ const baseHost = (kind: SiteHostFields['kind']): SiteHostFields => ({
   blockExploits: false,
   accessLog: false,
   accessLogLevels: [],
+  accessLogFields: [],
+  tlsOptions: null,
   responseHeaders: [],
   upstreams: [],
   loadBalancing: 'roundRobin',
@@ -656,6 +659,13 @@ export function createState(): MockState {
       hasRedisEncryptionKey: false,
       hasStorageJson: false,
       trafficStatsEnabled: true,
+      tls: { cipherSuites: [], curves: [], alpn: [], echPublish: false, echDomains: [] },
+      certificates: { preferSmallestChain: false, preferredRoots: [], preferredIssuers: [], reusePrivateKeys: false, disableOcspStapling: false, ocspResponders: {} },
+      internalCa: { acmeServerClients: [], acmeServerAllow: [], acmeServerDeny: [], acmeServerWildcards: false, acmeServerChallenges: [] },
+      server: { proxyProtocolSources: [], clientIpHeaders: [], fullDuplex: false, metrics: false, metricsPerHost: false, metricsClients: [], metricsExport: false },
+      logs: { rollAt: [], localTime: false, redactedQueryParameters: [], omittedHeaders: [], forwardAccessLogs: true, forwardProcessLog: true, forwardFields: {} },
+      tracing: { enabled: false },
+      hasTracingHeaders: false,
     },
     binarySettings: {
       plugins: ['github.com/caddy-dns/cloudflare'],

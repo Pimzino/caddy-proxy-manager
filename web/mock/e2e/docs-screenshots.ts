@@ -103,6 +103,20 @@ const shots: Shot[] = [
   { name: 'caddy-settings-listeners', path: '/settings?tab=caddy', ready: `__e2e.has('Public HTTPS port')`, crop: { section: 'Listeners' } },
   { name: 'caddy-settings-unknown-hosts', path: '/settings?tab=caddy', ready: `__e2e.has('Default site')`, crop: { section: 'Unknown hosts' } },
   {
+    name: 'caddy-settings-options',
+    path: '/settings?tab=caddy',
+    ready: `__e2e.has('More Caddy options')`,
+    act: `(() => {
+      const d = [...document.querySelectorAll('details')].find((x) => x.querySelector('summary').textContent.startsWith('TLS'));
+      d.querySelector('summary').click();
+      __e2e.setLabel('Oldest TLS version', 'tls1.3');
+      __e2e.setLabel('Require the same name in TLS and HTTP', 'true');
+    })()`,
+    actReady: `__e2e.has('2 set')`,
+    crop: { section: 'More Caddy options' },
+    height: 1500,
+  },
+  {
     name: 'caddy-settings-request-limits',
     path: '/settings?tab=caddy',
     ready: `__e2e.has('Request headers to keep')`,

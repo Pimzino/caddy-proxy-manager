@@ -623,6 +623,107 @@ async function requestLimitsScenario() {
   });
 }
 
+/**
+ * "More Caddy options" (Settings › Caddy) and the TLS options and log fields of a host.
+ * Ways this can fail: (1) the groups are open, or claim something is set, on a fresh server; (2) a value of any field type
+ * does not reach the API in its shape, or an untouched one is sent as set; (3) a server error of a nested field is not
+ * shown at the field, or in a closed group; (4) clearing a field keeps the old value; (5) the collector headers come back
+ * from the API; (6) a host cannot use on-demand certificates once the permission URL is set, or can before.
+ */
+async function caddyOptionsScenario() {
+  const S = 'caddy-options';
+  await scenario(S, {}, async ({ mock, page }) => {
+    const stored = () => mock.api<CaddySettings>('GET', '/api/settings/caddy');
+    const group = (title: string) => `[...document.querySelectorAll('details')].find((d) => d.querySelector('summary').textContent.startsWith(${js(title)}))`;
+    const open = (title: string) => page.eval(`(() => { const d = ${group(title)}; if (!d.open) d.querySelector('summary').click(); return true; })()`);
+    const chip = (label: string, value: string) =>
+      page.eval(`(() => { const el = __e2e.control(${js(label)}); __e2e.set(el, ${js(value)}); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+    const save = () => page.eval(`__e2e.click('button[type="submit"]', 'Save')`);
+    await page.goto(`${mock.base}/settings`, `__e2e.has('More Caddy options')`, 'Settings › Caddy');
+    await check(S, ['OPTIONS-1'], 'on a fresh server every group is closed and none says that something is set', async () =>
+      eq(
+        await page.eval(`[...document.querySelectorAll('details')].filter((d) => /^(TLS|Certificate options|Internal CA|Connections|Logs|Tracing)/.test(d.textContent)).map((d) => [d.open, / set$/.test(d.querySelector('summary').textContent)])`),
+        Array.from({ length: 6 }, () => [false, false]),
+        'open and badge',
+      ),
+    );
+    await open('TLS');
+    await page.eval(`__e2e.setLabel('Oldest TLS version', 'tls1.3')`);
+    await page.eval(`__e2e.setLabel('Newest TLS version', 'tls1.2')`);
+    await page.eval(`__e2e.control('secp384r1').click()`);
+    await page.eval(`__e2e.setLabel('Require the same name in TLS and HTTP', 'true')`);
+    await page.eval(`__e2e.setLabel('Permission URL for on-demand certificates', 'http://app.corp.local/allowed')`);
+    await open('Certificate options');
+    await page.eval(`__e2e.setLabel('Preferred root certificates', 'ISRG Root X1\\nISRG Root X2')`);
+    await page.eval(`__e2e.setLabel('OCSP responder replacements', 'http://ocsp.example.com?a=b = http://proxy/ocsp\\nhttp://off.example.com')`);
+    await open('Connections and metrics');
+    await chip('Load balancers that use the PROXY protocol', '10.0.0.10');
+    await page.eval(`__e2e.setLabel('TCP keep-alive interval (seconds)', '0')`);
+    await open('Tracing');
+    await page.eval(`__e2e.control('Trace requests (OpenTelemetry)').click()`);
+    await page.eval(`__e2e.setLabel('Collector headers', 'x-api-key=c0llect0r')`);
+    await page.eval(`${group('TLS')}.querySelector('summary').click()`);
+    await save();
+    await check(S, ['OPTIONS-3'], 'errors of nested fields are shown at the field, and open its group', async () => {
+      await page.waitFor('both errors', `__e2e.has('must not be older than the oldest one') && __e2e.has('Enter the address of the OpenTelemetry collector.') && ${group('TLS')}.open`);
+      return eq((await stored()).tls.minVersion ?? null, null, 'stored version');
+    });
+    await page.eval(`__e2e.setLabel('Newest TLS version', '')`);
+    await page.eval(`__e2e.setLabel('Collector address', 'http://otel.corp.local:4318')`);
+    await shot(page, 'settings-caddy-options');
+    await save();
+    await check(S, ['OPTIONS-2'], 'every kind of field is saved in its shape, and untouched ones stay unset', async () => {
+      await until('the save', async () => (await stored()).tls.minVersion === 'tls1.3', 8_000);
+      const s = await stored();
+      return eq(
+        [s.tls.maxVersion ?? null, s.tls.curves, s.tls.strictSniHost, s.certificates.preferredRoots, s.certificates.ocspResponders, s.server.proxyProtocolSources, s.server.keepAliveIntervalSeconds, s.server.metrics, s.logs.forwardAccessLogs, s.tracing],
+        [null, ['secp384r1'], true, ['ISRG Root X1', 'ISRG Root X2'], { 'http://ocsp.example.com?a=b': 'http://proxy/ocsp', 'http://off.example.com': '' }, ['10.0.0.10'], 0, false, true, { enabled: true, endpoint: 'http://otel.corp.local:4318' }],
+        'stored options',
+      );
+    });
+    await check(S, ['OPTIONS-5'], 'the collector headers are stored but never returned', async () => {
+      const s = await stored();
+      return eq([s.hasTracingHeaders, JSON.stringify(s).includes('c0llect0r')], [true, false], 'headers');
+    });
+    await page.waitFor('the form to accept input again', `__e2e.has('Settings saved and applied') && !__e2e.control('Oldest TLS version').matches(':disabled')`);
+    await page.eval(`__e2e.setLabel('Oldest TLS version', '')`);
+    await page.eval(`__e2e.setLabel('Preferred root certificates', '')`);
+    await page.waitFor('unsaved changes', `__e2e.has('Unsaved changes')`);
+    await save();
+    await check(S, ['OPTIONS-4'], 'clearing a field returns it to Caddy’s default', async () => {
+      await until('the save', async () => !(await stored()).tls.minVersion, 8_000);
+      return eq((await stored()).certificates.preferredRoots, [], 'preferred roots');
+    });
+
+    const find = async () => (await mock.api<SiteHost[]>('GET', '/api/hosts')).find((h) => h.domains.includes('api.example.com'))!;
+    await page.goto(`${mock.base}/hosts/proxy`, `__e2e.has('api.example.com')`, 'the proxy hosts');
+    await page.eval(`__e2e.click('tr', 'api.example.com')`);
+    await page.waitFor('the editor', `!!document.querySelector('[aria-modal="true"]')`);
+    await page.eval(`__e2e.click('[role="tab"]', 'TLS', __e2e.dialog())`);
+    await page.waitFor('the TLS options group', `__e2e.has('TLS options of this host')`);
+    await open('TLS options of this host');
+    await page.waitFor('the on-demand switch to be available', `!__e2e.control('Obtain certificates on demand', __e2e.dialog()).disabled`);
+    await page.eval(`__e2e.setLabel('Oldest TLS version', 'tls1.2', __e2e.dialog())`);
+    await page.eval(`__e2e.setLabel('Key type of the certificate', 'rsa2048', __e2e.dialog())`);
+    await page.eval(`__e2e.control('Obtain certificates on demand', __e2e.dialog()).click()`);
+    await shot(page, 'host-tls-options');
+    await page.eval(`__e2e.click('[role="tab"]', 'Advanced', __e2e.dialog())`);
+    await page.waitFor('the log fields', `__e2e.has('Extra log fields')`);
+    await page.eval(`__e2e.click('button', 'Add field', __e2e.dialog())`);
+    await page.eval(`(() => { const [n, v] = ['request_id', '{http.request.uuid}'].map((p) => [...__e2e.dialog().querySelectorAll('input')].find((i) => i.placeholder === p)); __e2e.set(n, 'rid'); __e2e.set(v, '{http.request.uuid}'); return true; })()`);
+    await page.eval(`__e2e.click('button[type="submit"]', 'Save', __e2e.dialog())`);
+    await page.waitFor('the editor to close after saving', `!document.querySelector('[aria-modal="true"]')`, 10_000);
+    await check(S, ['OPTIONS-6'], 'a host keeps its own TLS options, on-demand switch and log fields', async () => {
+      const h = await find();
+      return eq(
+        [h.tlsOptions?.minVersion, h.tlsOptions?.maxVersion ?? null, h.tlsOptions?.keyType, h.tlsOptions?.onDemand, h.accessLogFields],
+        ['tls1.2', null, 'rsa2048', true, [{ name: 'rid', value: '{http.request.uuid}' }]],
+        'saved host',
+      );
+    });
+  });
+}
+
 /** WEB-2: a DNS-only configuration saves, on a standalone/primary server and on a managed node (node-local fields). */
 async function dnsOnlyScenarios() {
   for (const role of ['primary', 'node'] as const) {
@@ -1520,6 +1621,7 @@ try {
   await hostsScenario();
   await settingsScenario();
   await requestLimitsScenario();
+  await caddyOptionsScenario();
   await urlPatternScenario();
   await upstreamOptionsScenario();
   await logLevelsScenario();

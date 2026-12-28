@@ -61,6 +61,7 @@ export const docGroups: DocGroup[] = [
       { slug: 'plugins', label: 'Plugins', appRoutes: ['/caddy/plugins'] },
       { slug: 'configuration', label: 'Configuration & revisions', appRoutes: ['/caddy/config'] },
       { slug: 'caddy-settings', label: 'Caddy settings', appRoutes: ['/settings'] },
+      { slug: 'caddy-options', label: 'More Caddy options' },
     ],
   },
   {

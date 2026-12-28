@@ -66,7 +66,8 @@ public sealed class WindowsServiceCaddyHost(AppPaths paths, CaddyHostSupport sup
     internal sealed record StartInfo(ServiceStartOutcome Outcome, bool Reposted, bool ReachedRunning, bool ReplacedHungInstance);
 
     /// <summary>Desired service configuration; the environment includes the proxy variables when Caddy should use the proxy.</summary>
-    public static ServiceDefinition Definition(AppPaths paths, BinarySettings? binary = null, string name = AppPaths.CaddyServiceName) => new()
+    public static ServiceDefinition Definition(AppPaths paths, BinarySettings? binary = null, string name = AppPaths.CaddyServiceName,
+        IReadOnlyDictionary<string, string>? extra = null) => new()
     {
         Name = name,
         DisplayName = DisplayName,
@@ -75,7 +76,7 @@ public sealed class WindowsServiceCaddyHost(AppPaths paths, CaddyHostSupport sup
         StartType = "auto",
         RestartDelaysMs = [5000, 5000, 30000],
         FailureResetSeconds = 86400,
-        Environment = CaddyHostSupport.CaddyEnvironment(paths, binary).Select(kv => $"{kv.Key}={kv.Value}").ToList(),
+        Environment = CaddyHostSupport.CaddyEnvironment(paths, binary, extra).Select(kv => $"{kv.Key}={kv.Value}").ToList(),
     };
 
     public async Task<CaddyStatus> GetStatusAsync(CancellationToken ct = default)
@@ -209,7 +210,7 @@ public sealed class WindowsServiceCaddyHost(AppPaths paths, CaddyHostSupport sup
             throw new InvalidOperationException($"The Caddy binary is not installed yet ({paths.CaddyExe}). Install Caddy first, then register the service.");
         support.EnsureDirectories();
         support.EnsureBootConfig();
-        var changes = await WindowsServiceManager.CreateOrRepairAsync(Definition(paths, support.BinarySettings, ServiceName), ct);
+        var changes = await WindowsServiceManager.CreateOrRepairAsync(Definition(paths, support.BinarySettings, ServiceName, support.ExtraVariables), ct);
         foreach (var c in changes) logger.LogInformation("{Change}", c);
         return changes;
     }
