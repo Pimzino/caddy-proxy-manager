@@ -31,7 +31,8 @@ export function CaddyStatusPill() {
   const binary = useBinaryOverview();
   const info = status.isError ? { tone: 'neutral' as Tone, label: 'Status unavailable' } : caddyStateInfo(status.data);
   const version = status.data?.version ?? binary.data?.installed?.version;
-  const update = binary.data?.updateAvailable ? binary.data.latest?.version : undefined;
+  const update = binary.data?.updateAvailable ? binary.data.pinned.version : undefined;
+  const untested = !!binary.data?.versionMismatch && !update;
   return (
     <Link
       to="/caddy/service"
@@ -39,7 +40,7 @@ export function CaddyStatusPill() {
         'inline-flex h-7 max-w-full items-center gap-2 rounded-full border border-border bg-surface px-2.5 text-sm text-fg shadow-xs',
         'hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring',
       )}
-      aria-label={`Caddy: ${info.label}${version ? `, version ${version}` : ''}${update ? `, update ${update} available` : ''}`}
+      aria-label={`Caddy: ${info.label}${version ? `, version ${version}` : ''}${update ? `, update ${update} available` : ''}${untested ? ', untested version' : ''}`}
     >
       <span className="hidden text-xs font-medium text-fg-subtle sm:inline">Caddy</span>
       <StatusDot tone={info.tone} label={info.label} pulse={info.pulse} className="truncate" />
@@ -50,6 +51,7 @@ export function CaddyStatusPill() {
           Update available
         </span>
       )}
+      {untested && <span className="hidden text-xs font-medium text-warning md:inline">Untested version</span>}
     </Link>
   );
 }

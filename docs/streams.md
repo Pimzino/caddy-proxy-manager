@@ -8,7 +8,7 @@ Streams need the Caddy plugin `github.com/mholt/caddy-l4`. When the installed Ca
 
 1. Select **Open Plugins**, or open **Caddy › Plugins**.
 2. Add `github.com/mholt/caddy-l4`.
-3. Choose **Rebuild & install**.
+3. Choose **Save & install**.
 
 Until then you can still create streams. They are saved but not applied, and the save message reads **Stream saved but not active**. See [Plugins](plugins.md).
 

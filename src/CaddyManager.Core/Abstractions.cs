@@ -100,11 +100,10 @@ public interface ICaddyHost
 public interface ICaddyBinaryManager
 {
     Task<InstalledBinary?> GetInstalledAsync(CancellationToken ct = default);
-    /// <summary>Latest stable release from GitHub (cached; force = bypass cache).</summary>
-    Task<ReleaseInfo?> GetLatestAsync(bool force = false, CancellationToken ct = default);
     Task<BinaryOverview> GetOverviewAsync(CancellationToken ct = default);
     /// <summary>
-    /// Download (with desired plugins via caddyserver.com build API, or official release when none),
+    /// Download the Caddy release this manager version is pinned to (the official release, or the build with plugins that is
+    /// published with the manager when plugins are selected; another <paramref name="version"/> is refused),
     /// verify, validate current config against it, stop Caddy, swap, start, health-check, roll back on failure.
     /// Returns a job.
     /// </summary>

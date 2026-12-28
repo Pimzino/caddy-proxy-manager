@@ -81,6 +81,10 @@ public sealed record ManagerUpdateInfo
     public ReleaseInfo? Latest { get; init; }
     /// <summary>Every stable release newer than the installed version, newest first (at most 20): the changelog since the installed version.</summary>
     public List<ReleaseInfo> NewerReleases { get; init; } = new();
+    /// <summary>Caddy version the newest available manager release installs; null when it does not say.</summary>
+    public string? CaddyVersion { get; init; }
+    /// <summary>One of <see cref="NewerReleases"/> brings security fixes in Caddy.</summary>
+    public bool CaddySecurityFixes { get; init; }
     /// <summary>When GitHub last answered successfully.</summary>
     public DateTime? CheckedAt { get; init; }
     /// <summary>Why the last check failed (rate limit, no network, unknown repository …); null after a successful check.</summary>
@@ -90,9 +94,18 @@ public sealed record ManagerUpdateInfo
 public sealed record BinaryOverview
 {
     public InstalledBinary? Installed { get; init; }
-    public ReleaseInfo? Latest { get; init; }
+    /// <summary>The one Caddy release this manager version installs, with its notes when GitHub could be read.</summary>
+    public ReleaseInfo Pinned { get; init; } = new();
+    /// <summary>The installed Caddy is older than <see cref="Pinned"/>.</summary>
     public bool UpdateAvailable { get; init; }
-    public DateTime? LastCheckedAt { get; init; }
+    /// <summary>The installed Caddy is not <see cref="Pinned"/> (older, newer or an unversioned build).</summary>
+    public bool VersionMismatch { get; init; }
+    /// <summary>Plugins in the Caddy build published with the manager.</summary>
+    public List<string> BundledPlugins { get; init; } = new();
+    /// <summary>Desired plugins outside that build: they need an uploaded Caddy.</summary>
+    public List<string> PluginsNeedingUpload { get; init; } = new();
+    /// <summary>False in builds of the manager without a published plugin build (development, CI).</summary>
+    public bool PluginBuildAvailable { get; init; }
     /// <summary>Plugins configured in BinarySettings (desired state).</summary>
     public List<string> DesiredPlugins { get; init; } = new();
     /// <summary>True when installed plugins differ from desired plugins (rebuild needed).</summary>

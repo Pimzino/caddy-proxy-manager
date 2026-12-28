@@ -25,23 +25,19 @@ public class NetworkTests
     }
 
     [Fact]
-    public async Task GetsLatestReleaseAndPersistsCheck()
+    public async Task GetsTheNotesOfThePinnedRelease()
     {
         var ct = TestContext.Current.CancellationToken;
         using var env = new TempEnvironment();
         using var svc = new PlatformServices(env, 12209, "{}");
-        var bin = svc.Get<ICaddyBinaryManager>();
+        var bin = svc.Get<CaddyBinaryManager>();
 
-        var latest = await bin.GetLatestAsync(force: true, ct);
-        Assert.NotNull(latest);
-        Assert.True(CaddyVersion.Compare(latest.Version, "v2.11.4") >= 0, latest.Version);
-        Assert.StartsWith("https://github.com/caddyserver/caddy/releases/tag/", latest.Url);
-        Assert.NotNull(latest.PublishedAt);
-
-        var settings = env.Store.GetSettings<BinarySettings>();
-        Assert.Equal(latest.Version, settings.LatestKnownVersion);
-        Assert.NotNull(settings.LastCheckedAt);
-        Assert.Same(latest, await bin.GetLatestAsync(false, ct)); // cached
+        var pinned = await bin.GetPinnedReleaseAsync(ct);
+        Assert.Equal(CaddyVersion.Tested, pinned.Version);
+        Assert.Equal($"https://github.com/caddyserver/caddy/releases/tag/{CaddyVersion.Tested}", pinned.Url);
+        Assert.NotNull(pinned.PublishedAt);
+        Assert.False(string.IsNullOrEmpty(pinned.Notes));
+        Assert.Same(pinned, await bin.GetPinnedReleaseAsync(ct)); // cached
 
         var overview = await bin.GetOverviewAsync(ct);
         Assert.Null(overview.Installed);
@@ -88,8 +84,8 @@ public class NetworkTests
         try
         {
             // 1. Fresh install of a pinned release for this OS/arch (SHA-512 verified), then Caddy is started + config applied.
-            var job = bin.StartInstallOrUpdate("v2.11.4");
-            Assert.Throws<InvalidOperationException>(() => bin.StartInstallOrUpdate("v2.11.4")); // one job at a time
+            var job = bin.StartInstallOrUpdate();
+            Assert.Throws<InvalidOperationException>(() => bin.StartInstallOrUpdate()); // one job at a time
             var done = await WaitForJobAsync(jobs, job.Id, TimeSpan.FromMinutes(5));
             Assert.True(done.State == JobState.Succeeded, string.Join("\n", done.Log));
             Assert.Contains(done.Log, l => l.Contains("SHA-512 checksum verified"));
@@ -97,9 +93,9 @@ public class NetworkTests
             Assert.False(File.Exists(env.Paths.CaddyExeBackup));
             var meta = bin.ReadMetadata();
             Assert.Equal("github-release", meta?.Source);
-            Assert.Equal("v2.11.4", meta?.Version);
+            Assert.Equal(CaddyVersion.Tested, meta?.Version);
             Assert.Equal(128, meta?.Sha512?.Length);
-            Assert.Equal("v2.11.4", (await bin.GetInstalledAsync(ct))?.Version);
+            Assert.Equal(CaddyVersion.Tested, (await bin.GetInstalledAsync(ct))?.Version);
             Assert.Contains("caddy installed", svc.Config.Applied);
             var status = await host.GetStatusAsync(ct);
             Assert.Equal(CaddyRunState.Running, status.State);
@@ -108,7 +104,7 @@ public class NetworkTests
 
             // 2. Update (same version, exercises the full flow): validate config, stop, keep .previous, swap, start.
             var pidBefore = status.ProcessId;
-            var update = await WaitForJobAsync(jobs, bin.StartInstallOrUpdate("v2.11.4").Id, TimeSpan.FromMinutes(5));
+            var update = await WaitForJobAsync(jobs, bin.StartInstallOrUpdate().Id, TimeSpan.FromMinutes(5));
             Assert.True(update.State == JobState.Succeeded, string.Join("\n", update.Log));
             Assert.Contains(update.Log, l => l.Contains("Validating the current configuration"));
             Assert.Contains(update.Log, l => l.Contains("Stopping Caddy"));
@@ -144,7 +140,7 @@ public class NetworkTests
             Assert.Equal(CaddyRunState.Running, (await host.GetStatusAsync(ct)).State);
 
             svc.Admin.ForceUnreachable = false;
-            var job = bin.StartInstallOrUpdate("v2.11.4");
+            var job = bin.StartInstallOrUpdate();
             // Once the old Caddy has been stopped, make the admin API look dead so the new binary "fails" to come up.
             var deadline = DateTime.UtcNow.AddMinutes(3);
             while (DateTime.UtcNow < deadline && !(jobs.Get(job.Id)!.Log.Any(l => l.Contains("Starting Caddy")))) await Task.Delay(50, ct);

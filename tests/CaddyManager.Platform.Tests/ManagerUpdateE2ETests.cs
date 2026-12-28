@@ -103,8 +103,8 @@ public class ManagerUpdateE2ETests
         var ct = TestContext.Current.CancellationToken;
         var fixture = FixtureWithUnstableReleases();
         var github = new FakeGitHub();
-        HttpResponseMessage Ok(HttpRequestMessage req) => req.RequestUri!.AbsolutePath.EndsWith("/releases/latest")
-            ? FakeGitHub.Json("""{"tag_name":"v2.11.4","html_url":"https://github.com/caddyserver/caddy/releases/tag/v2.11.4","body":"notes","body_html":"<p>notes</p>"}""")
+        HttpResponseMessage Ok(HttpRequestMessage req) => req.RequestUri!.AbsolutePath.EndsWith("/releases/tags/" + CaddyVersion.Tested)
+            ? FakeGitHub.Json("""{"tag_name":"v2.11.9","html_url":"https://github.com/caddyserver/caddy/releases/tag/v2.11.9","body":"notes","body_html":"<p>notes</p>"}""")
             : FakeGitHub.Json(fixture);
         github.Respond = Ok;
         await using var api = new PlatformApiHost(12319, s => s.AddHttpClient("default").ConfigurePrimaryHttpMessageHandler(() => github));
@@ -165,10 +165,10 @@ public class ManagerUpdateE2ETests
         Assert.Equal(latest.Url, overview.ManagerLatestUrl);
         Assert.True(overview.ManagerUpdateAvailable);
         Assert.Equal(1, github.Requests.Count(r => r.Url == OfficialListUrl));
-        // The Caddy check uses the same media type (its notes get HTML too).
-        var caddyRequest = Assert.Single(github.Requests, r => r.Url.EndsWith("/repos/caddyserver/caddy/releases/latest"));
+        // The notes of the pinned Caddy use the same media type (its notes get HTML too).
+        var caddyRequest = Assert.Single(github.Requests, r => r.Url.EndsWith("/repos/caddyserver/caddy/releases/tags/" + CaddyVersion.Tested));
         Assert.Contains(MediaType, caddyRequest.Accept);
-        Assert.Equal("<p>notes</p>", overview.Latest?.NotesHtml);
+        Assert.Equal("<p>notes</p>", overview.Pinned?.NotesHtml);
 
         // --- background checker: one event per version, with the MSI link (12)
         var checker = api.App.Services.GetRequiredService<UpdateChecker>();

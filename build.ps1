@@ -42,7 +42,10 @@ param(
     [string] $SigningCertificate = $env:CPM_SIGNING_CERT,
     # Password of the .pfx (string or SecureString). Default: $env:CPM_SIGNING_CERT_PASSWORD.
     [object] $SigningCertificatePassword = $env:CPM_SIGNING_CERT_PASSWORD,
-    [string] $TimestampUrl = 'http://timestamp.digicert.com'
+    [string] $TimestampUrl = 'http://timestamp.digicert.com',
+    # Manifest written by caddy-build/build.ps1 (caddy-plugin-build.json), embedded so that this version can install the
+    # Caddy with plugins published in its release. Without it, plugins can only be installed by uploading a build.
+    [string] $CaddyPluginBuild = ''
 )
 
 Set-StrictMode -Version 3.0
@@ -108,6 +111,13 @@ if (-not $Version) {
 $Version = $Version.TrimStart('v')
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?$') { throw "Version '$Version' is not a valid SemVer version (e.g. 1.2.3 or 1.2.3-rc.1)." }
 $numericVersion = ($Version -split '-')[0]
+$pluginBuildArgs = @()
+if ($CaddyPluginBuild) {
+    $manifestFile = (Resolve-Path -LiteralPath $CaddyPluginBuild).Path
+    $manifestTag = (Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json).tag
+    if ($manifestTag -ne "v$Version") { throw "$manifestFile is for release $manifestTag, but this build is version $Version." }
+    $pluginBuildArgs = @("-p:CaddyPluginBuildManifest=$manifestFile")
+}
 Write-Host "Caddy Proxy Manager $Version ($Configuration, $Runtime)$(if ($signing) { ', signed' })" -ForegroundColor Green
 
 foreach ($tool in 'dotnet') {
@@ -142,7 +152,7 @@ if (-not $SkipTests) {
 Invoke-Step "Publish CaddyManager.exe ($Runtime, self-contained single file)" {
     if (Test-Path $publishDir) { Remove-Item -LiteralPath $publishDir -Recurse -Force }
     dotnet publish (Join-Path $root 'src/CaddyManager/CaddyManager.csproj') -c $Configuration -r $Runtime -o $publishDir `
-        "-p:Version=$Version" "-p:FileVersion=$numericVersion.0" "-p:InformationalVersion=$Version" --nologo
+        "-p:Version=$Version" "-p:FileVersion=$numericVersion.0" "-p:InformationalVersion=$Version" @pluginBuildArgs --nologo
 }
 if ($Runtime -like 'win-*') {
     Invoke-Step "Publish CaddyManagerTray.exe ($Runtime, self-contained trimmed single file)" {

@@ -83,7 +83,9 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./.github/scripts/get-caddy.ps1 -Which tested
+        run: |
+          ./.github/scripts/get-caddy.ps1 -Which tested
+          ./.github/scripts/get-caddy.ps1 -Which previous
 
       # Go for the Caddy builds with plugins in get-e2e-tools.ps1: caddyserver.com's build server cannot pin the Caddy
       # version of a custom build, so the script compiles CaddyVersion.Tested itself. Caddy v2.11.9's go.mod needs Go
@@ -131,6 +133,7 @@ jobs:
             'CaddyManager.Config.Tests.TrafficStatsLogE2ETests.*'
             'CaddyManager.Config.Tests.SharedStorageE2ETests.*'
             'CaddyManager.Config.Tests.SecretScrubE2ETests.*'
+            'CaddyManager.Platform.Tests.PinnedCaddyE2ETests.*'
             'CaddyManager.Platform.Tests.CaddyServiceStartPendingE2ETests.*'
             'CaddyManager.Platform.Tests.WindowsPlatformE2ETests.*'
             'CaddyManager.Platform.Tests.LocalControlE2ETests.*'
@@ -279,9 +282,50 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Caddy with the plugins of the built-in features (caddy-build/main.go), at the pinned version (caddyserver.com only builds the newest Caddy).
+  # Release builds embed its manifest, so that the manager accepts exactly these files.
+  caddy-plugins:
+    name: Caddy with plugins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: caddy-build/go.mod
+          cache-dependency-path: caddy-build/go.sum
+
+      # Runs on this machine: proves that every plugin registers without a conflict.
+      - name: Check that the build starts and has all plugins
+        run: |
+          set -euo pipefail
+          cd caddy-build
+          go build -mod=readonly -tags nobadger,nomysql,nopgx -o "$RUNNER_TEMP/caddy" .
+          "$RUNNER_TEMP/caddy" version
+          "$RUNNER_TEMP/caddy" list-modules --packages > "$RUNNER_TEMP/modules.txt"
+          grep -oP '^\t_ "\K[^"]+' main.go | grep -v '^github.com/caddyserver/caddy/v2/' | while read -r package; do
+            grep -qF " $package" "$RUNNER_TEMP/modules.txt" || { echo "::error::$package registers no module"; exit 1; }
+          done
+
+      - name: Build for Windows
+        shell: pwsh
+        run: |
+          $tag = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { 'v0.0.0-ci' }
+          ./caddy-build/build.ps1 -Tag $tag -Repository '${{ github.repository }}'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: caddy-with-plugins
+          path: |
+            artifacts/caddy/*.zip
+            artifacts/caddy/caddy-plugin-build.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   build:
     name: Build and package (windows)
-    needs: test
+    needs: [test, caddy-plugins]
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -335,12 +379,22 @@ jobs:
           "CPM_SIGNING_CERT=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host 'Code signing enabled: CaddyManager.exe is signed before packaging, the MSI after it is built.'
 
+      # Only a release has the archives at the URL the manifest names; other builds install plugins by upload.
+      - uses: actions/download-artifact@v8
+        if: github.ref_type == 'tag'
+        with:
+          name: caddy-with-plugins
+          path: artifacts/caddy
+
       - name: Build (web, publish, sign, MSI, zip)
         shell: pwsh
         env:
           CPM_SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
         # Tests already ran in the "test" job.
-        run: ./build.ps1 -Version '${{ steps.version.outputs.version }}' -SkipTests
+        run: |
+          $manifest = 'artifacts/caddy/caddy-plugin-build.json'
+          $pluginBuild = if (Test-Path -LiteralPath $manifest) { $manifest } else { '' }
+          ./build.ps1 -Version '${{ steps.version.outputs.version }}' -SkipTests -CaddyPluginBuild $pluginBuild
 
       - name: Remove code-signing certificate
         if: always()
@@ -417,16 +471,44 @@ jobs:
           name: caddy-proxy-manager-${{ needs.build.outputs.version }}
           path: dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: caddy-with-plugins
+          path: dist
+
       - name: Release notes from commits
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          rm dist/caddy-plugin-build.json   # embedded in CaddyManager.exe
+          (cd dist && sha256sum caddy-with-plugins_*.zip) >> dist/SHA256SUMS.txt
           prev=$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)
           range="${prev:+$prev..}$TAG"
+          caddy=$(jq -rn --rawfile s src/CaddyManager.Platform/Binary/CaddyVersion.cs '$s | capture("Tested = \"(?<v>v[0-9.]+)\"").v')
+          prev_caddy=$( { [ -n "$prev" ] && git show "$prev:src/CaddyManager.Platform/Binary/CaddyVersion.cs"; } | grep -oP 'Tested = "\Kv[0-9.]+' || true)
+          # The manager reads the marker (CaddyOutputParser.CaddyOfManagerRelease): its update notice names the Caddy version
+          # and says when the releases since the previous one fixed vulnerabilities.
+          security=""
+          if [ -n "$prev_caddy" ] && [ "$prev_caddy" != "$caddy" ]; then
+            fixes=$(gh api --paginate 'repos/caddyserver/caddy/releases?per_page=100' --jq '.[] | select(.prerelease | not) | [.tag_name, ((.body // "") | test("security|CVE-|GHSA-"; "i"))] | @tsv' |
+              sort -V | awk -v from="$prev_caddy" -v to="$caddy" '$1 == from { on = 1; next } on && $2 == "true" { print $1 } $1 == to { exit }')
+            [ -z "$fixes" ] || security=" security"
+          fi
           {
+            echo "<!-- caddy:${caddy}${security} -->"
+            echo
+            if [ -n "$security" ]; then
+              echo "**Installs Caddy ${caddy}** (before: ${prev_caddy}), **which includes security fixes in Caddy.**"
+            elif [ -n "$prev_caddy" ] && [ "$prev_caddy" != "$caddy" ]; then
+              echo "**Installs Caddy ${caddy}** (before: ${prev_caddy})."
+            else
+              echo "**Caddy version:** ${caddy}, unchanged."
+            fi
+            echo
             echo "## What's changed"
             echo
             git log --no-merges --reverse --format="- [\`%h\`](https://github.com/${REPO}/commit/%H) %s" "$range"
@@ -435,8 +517,9 @@ jobs:
             echo
             echo "| File | Use |"
             echo "|---|---|"
-            for f in dist/*.msi; do [ -e "$f" ] && echo "| \`$(basename "$f")\` | Windows installer (double-click, or \`msiexec /i $(basename "$f") /qn\`) |"; done
-            for f in dist/*.zip; do [ -e "$f" ] && echo "| \`$(basename "$f")\` | Zip install: extract, then \`.\\install.ps1\` in an elevated PowerShell |"; done
+            for f in dist/CaddyProxyManager-*.msi; do [ -e "$f" ] && echo "| \`$(basename "$f")\` | Windows installer (double-click, or \`msiexec /i $(basename "$f") /qn\`) |"; done
+            for f in dist/caddy-with-plugins_*.zip; do echo "| \`$(basename "$f")\` | Caddy ${caddy} with plugins. The manager downloads it when needed; only for **Upload** on servers without Internet access |"; done
+            for f in dist/CaddyProxyManager-*.zip; do [ -e "$f" ] && echo "| \`$(basename "$f")\` | Zip install: extract, then \`.\\install.ps1\` in an elevated PowerShell |"; done
             echo
             echo "After installing, open \`http://<server>:81/\` and paste the setup token from \`C:\\ProgramData\\CaddyProxyManager\\setup-token.txt\`."
             echo

@@ -520,7 +520,7 @@ function StorageForm({ settings, role }: { settings: CaddySettings; role?: Clust
                     installed={hasModule(`caddy.storage.${customModule}`)}
                     title={`The caddy.storage.${customModule} module is not in the installed Caddy`}
                   >
-                    Add the plugin <span className="mono text-fg">{customPlugin.pkg}</span> and rebuild Caddy before saving.
+                    Add the plugin <span className="mono text-fg">{customPlugin.pkg}</span> before saving.
                   </PluginRequirement>
                 )}
                 {customModule && customModule !== 'file_system' && !customPlugin && !hasModule(`caddy.storage.${customModule}`) && (
@@ -529,7 +529,7 @@ function StorageForm({ settings, role }: { settings: CaddySettings; role?: Clust
                     <Link to={`/caddy/plugins?q=${encodeURIComponent(customModule)}`} className="text-accent-text hover:underline">
                       Plugins page
                     </Link>{' '}
-                    and rebuild Caddy before saving.
+                    and install Caddy with it before saving.
                   </Callout>
                 )}
               </>

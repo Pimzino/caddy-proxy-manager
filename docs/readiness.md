@@ -59,7 +59,7 @@ A wrong clock breaks TLS and ACME. The remediation shows the `w32tm` commands to
 
 | Check | Passes when | Otherwise | Fix |
 |---|---|---|---|
-| Caddy binary | `caddy.exe` is installed | Fail | Yes: starts installing the latest Caddy release (follow the job on **Caddy › Service & Updates**) |
+| Caddy binary | `caddy.exe` is installed | Fail | Yes: starts installing the supported Caddy version (follow the job on **Caddy › Service & Updates**) |
 | Caddy Windows service | The `Caddy` service exists with Automatic start, LocalSystem, the expected program path and environment, and restart-on-failure recovery | Fail when not registered; Warning when its configuration differs | Yes: registers or repairs the service |
 | Caddy running | Caddy is running | Fail | Yes, when Caddy is installed: starts Caddy |
 | Caddy admin API | The admin API listens on loopback and answers | Fail when it listens on a non-loopback address; Warning when Caddy runs but the API does not answer; Skipped when Caddy is stopped | No |
@@ -125,7 +125,7 @@ None of the port checks has an automatic fix: you decide which program keeps the
 |---|---|---|
 | Outbound HTTPS to acme-v02.api.letsencrypt.org | The server connects on TCP 443 (through the outbound proxy when Caddy is set to use it) | Fail when an enabled host uses ACME certificates, otherwise Warning |
 | Outbound HTTPS to api.github.com | Connects (through the outbound proxy when one is set) | Warning: Caddy update checks and downloads do not work |
-| Outbound HTTPS to caddyserver.com | Connects (through the outbound proxy when one is set) | Warning: the plugin catalogue and builds with plugins do not work |
+| Outbound HTTPS to caddyserver.com | Connects (through the outbound proxy when one is set) | Warning: the plugin catalogue does not work |
 | Outbound proxy for Caddy | Info, only when an outbound proxy is set: whether Caddy uses it too | |
 | WinHTTP proxy (certificate revocation checks) | No WinHTTP proxy and no outbound proxy | Info: explains how Windows downloads revocation lists for the SMTP and LDAPS certificates |
 | E-mail authentication (Microsoft 365) | Shown only for e-mail through Microsoft 365: passes with OAuth2 or no authentication | Warning with user name and password, which Microsoft is retiring |

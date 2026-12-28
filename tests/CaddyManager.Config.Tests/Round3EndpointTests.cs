@@ -43,7 +43,6 @@ public sealed class Round3EndpointTests
     {
         public Task<InstalledBinary?> GetInstalledAsync(CancellationToken ct = default) =>
             Task.FromResult<InstalledBinary?>(new InstalledBinary { Version = "v2.11.4", Path = "caddy", Modules = ["http", "tls", .. modules] });
-        public Task<ReleaseInfo?> GetLatestAsync(bool force = false, CancellationToken ct = default) => Task.FromResult<ReleaseInfo?>(null);
         public Task<BinaryOverview> GetOverviewAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public JobInfo StartInstallOrUpdate(string? version = null) => throw new NotSupportedException();
         public Task<(int ExitCode, string Output)> RunCaddyAsync(IEnumerable<string> args, string? stdin = null, CancellationToken ct = default) => throw new NotSupportedException();

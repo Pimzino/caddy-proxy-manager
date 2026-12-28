@@ -34,7 +34,7 @@ The console serves the product documentation at `/docs` (public, no sign-in). It
 ## Caddy version tracking
 
 Last Caddy release the product was tested with: **v2.11.9** (`CaddyVersion.Tested` in
-`src/CaddyManager.Platform/Binary/CaddyVersion.cs`; CI downloads exactly that tag).
+`src/CaddyManager.Platform/Binary/CaddyVersion.cs`; CI downloads exactly that tag). It is also the only version the manager installs.
 
 - At the start of any work, check for newer stable Caddy releases
   (`gh api repos/caddyserver/caddy/releases --jq '.[] | select(.prerelease|not) | .tag_name' | head -5`). If one is
@@ -46,3 +46,23 @@ Last Caddy release the product was tested with: **v2.11.9** (`CaddyVersion.Teste
 - After testing, update the version in this section together with `CaddyVersion.Tested`, the `.dev/bin` binary and
   every place that states the tested version (docs, tests that run the real binary). Keep this section to the version and these rules;
   no feature lists here.
+- `CaddyVersion.Tested` and `caddy-build/go.mod` (the published Caddy build with plugins) move together:
+  `cd caddy-build && go get github.com/caddyserver/caddy/v2@<version> <plugins>@latest && go mod tidy`.
+- Five DNS plugins are left out of that build because their repositories have no license
+  (`CaddyPluginBuild.AwaitingLicense`). At every Caddy or plugin update, check whether one has a license now, and add it if so:
+  `for p in digitalocean duckdns namecheap namesilo vultr; do echo "$p: $(gh api repos/caddy-dns/$p --jq '.license.spdx_id // "none"')"; done`
+
+## Known problems to fix
+
+Found on 2026-12-28 while running the tests on Linux; none affects the product on Windows. Fix them in their own pull
+request, without weakening a test, and remove each entry when it is done.
+
+- `FullStackTrafficE2ETests.TrafficThroughCaddyIsReportedExactlyByTheServersApi` and
+  `ClusterE2ETests.PrimaryAndNodeReplicateAndServeTraffic`, and 16 of the 40 tests in `CaddyManager.Telemetry.Tests`
+  (mostly `LogTailerTests` and `TrafficPersistenceTests`), fail on Linux, also on v1.6.0: requests are counted several
+  times (expected 680, got 5081). Likely cause: outside Windows, `FileIdentity.Of` uses the creation time, which can change
+  with every write on Linux, so `LogTailer` takes the log for a new file and reads it again. Windows uses the file ID.
+  Either skip these tests outside Windows with that reason, or give the tests a stable identity; the product stays
+  Windows only.
+- `BackupInteropE2ETests.Encrypted_backups_open_in_7zip_and_libarchive` fails when neither 7-Zip nor bsdtar is installed.
+  Make it skip with that reason, and add it to the required tests in `build.yml` so that CI still has to run it.

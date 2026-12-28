@@ -10,8 +10,8 @@ the page for the screen you are on.
 
 ## What it does
 
-- **Runs Caddy as a Windows service.** The manager installs Caddy, starts and stops it, updates it (with automatic
-  rollback if the new version fails to start) and rebuilds it with plugins. See [Service & updates](caddy-service.md).
+- **Runs Caddy as a Windows service.** The manager installs Caddy, starts and stops it, and updates it to the version it
+  was tested with (with automatic rollback if the new version fails to start), with or without plugins. See [Service & updates](caddy-service.md).
 - **Publishes sites.** [Proxy hosts](proxy-hosts.md) forward requests to backend servers, [redirects](redirects.md)
   send visitors elsewhere, [static sites](static-sites.md) serve files from a folder or share, and
   [custom responses](custom-responses.md) answer with a fixed status and body. [Streams](streams.md) forward raw TCP

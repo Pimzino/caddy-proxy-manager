@@ -97,5 +97,5 @@ labels, and the console screens whose **Help** button opens the page). Files tha
   Import Caddyfile), caddy-settings (Settings › Caddy tab reference, except the ACME section → link to acme).
 - servers (Servers list + server detail metrics; cluster joining is in cluster), traffic-statistics, readiness
   (all checks + fixes + GPO script panel), logs, events, notifications (incl. alert rules), audit-log.
-- backup-restore, cluster (incl. Settings › Cluster tab and shared storage), updates (Settings › Updates tab, Caddy
-  auto-update, outbound proxy, manager updates), cli (all commands + tray icon), group-policy, troubleshooting.
+- backup-restore, cluster (incl. Settings › Cluster tab and shared storage), updates (Settings › Updates tab, how
+  Caddy is updated, outbound proxy, manager updates), cli (all commands + tray icon), group-policy, troubleshooting.

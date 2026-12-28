@@ -109,7 +109,7 @@ The **Caddy** card shows:
 | Button | Role | What it does |
 |---|---|---|
 | Restart | Operator | Restarts Caddy on that server after you confirm. Open connections are closed during the restart, which usually takes under a second. |
-| Update Caddy | Admin | Downloads the latest Caddy release (with that server's plugins), validates the configuration with it and restarts Caddy. The previous version is kept for rollback. A progress window shows the job's log. On a node you can close the window and the job keeps running. |
+| Update Caddy | Admin | Installs the Caddy version that the manager on that server supports (with that server's plugins), validates the configuration with it and restarts Caddy. The previous version is kept for rollback. A progress window shows the job's log. On a node you can close the window and the job keeps running. |
 
 Both buttons are unavailable while the server is not online. For this server, service control, rollback and plugins are on [Caddy service](caddy-service.md).
 

@@ -181,13 +181,6 @@ public class CaddyPlatformTests
     }
 
     [Fact]
-    public void BuildsBuildServerUrl()
-    {
-        var url = new CaddyPlatform("windows", "amd64").BuildServerUrl(["github.com/mholt/caddy-l4", "github.com/caddy-dns/cloudflare"]);
-        Assert.Equal("https://caddyserver.com/api/download?os=windows&arch=amd64&p=github.com%2Fmholt%2Fcaddy-l4&p=github.com%2Fcaddy-dns%2Fcloudflare", url);
-    }
-
-    [Fact]
     public void CurrentPlatformMatchesTheSampleAssetsOnThisMachine()
     {
         var sums = CaddyOutputParser.ParseChecksums(Fixture.Read("caddy_2.11.4_checksums.txt"));

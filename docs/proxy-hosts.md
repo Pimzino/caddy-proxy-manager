@@ -99,7 +99,7 @@ When the switch is on and **Host header sent to upstream** is **Keep client Host
 
 Turn this on for IIS, SharePoint, SSRS or Exchange sites that use Integrated Windows Authentication. Caddy keeps each client on its own upstream connection so the NTLM/Negotiate handshake succeeds.
 
-- It needs the Caddy plugin `github.com/caddyserver/ntlm-transport`. The switch shows **Plugin not installed** when the installed Caddy does not include it. Add it on [Plugins](plugins.md) and rebuild Caddy.
+- It needs the Caddy plugin `github.com/caddyserver/ntlm-transport`. The switch shows **Plugin not installed** when the installed Caddy does not include it. Add it on [Plugins](plugins.md) and select **Save & install**.
 - Without the plugin, the host is still saved and applied, but Caddy uses a normal connection and Windows logins fail. The save shows a warning.
 - You cannot combine NTLM with an access list that has users (basic authentication). Both use the `Authorization` header. Use an access list with IP rules only.
 

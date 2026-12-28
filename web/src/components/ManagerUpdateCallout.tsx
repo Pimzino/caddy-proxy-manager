@@ -25,9 +25,9 @@ export function ManagerUpdateCallout({ className, dismissible }: { className?: s
   const behind = info.newerReleases.length;
   return (
     <Callout
-      tone="info"
+      tone={info.caddySecurityFixes ? 'warning' : 'info'}
       className={className}
-      title={`Caddy Proxy Manager ${vText(latest.version)} is available`}
+      title={`Caddy Proxy Manager ${vText(latest.version)} is available${info.caddySecurityFixes ? ' with Caddy security fixes' : ''}`}
       actions={
         <>
           <Button size="sm" onClick={open}>
@@ -57,8 +57,14 @@ export function ManagerUpdateCallout({ className, dismissible }: { className?: s
       }
     >
       Installed: <span className="mono">{vText(info.currentVersion)}</span>
-      {behind > 1 && <> ({behind} releases behind)</>}. Run the new installer on this server;
-      settings and data are kept.
+      {behind > 1 && <> ({behind} releases behind)</>}.
+      {info.caddyVersion && (
+        <>
+          {' '}
+          Includes Caddy <span className="mono">{vText(info.caddyVersion)}</span>.
+        </>
+      )}{' '}
+      Run the new installer on this server; settings and data are kept.
     </Callout>
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { Check, ExternalLink, Hammer, Package, Plus, Puzzle, Save, Trash2, Undo2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router';
+import { Check, Download, ExternalLink, Package, Plus, Puzzle, Save, Trash2, Undo2 } from 'lucide-react';
 import { errorMessage } from '@/api/client';
 import { useBinaryOverview, useInstallBinary, useIsManagedNode, usePluginCatalog, useSavePlugins } from '@/api/hooks';
 import type { BinaryOverview } from '@/api/types';
@@ -24,6 +24,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { formatCompact } from '@/lib/format';
+import { isBundledPlugin, pluginsOutsideBuild } from '@/lib/plugins';
 import { useDebounced } from '@/lib/useDebounced';
 
 const PACKAGE_RE = /^[a-z0-9.-]+\.[a-z]{2,}(\/[A-Za-z0-9._~-]+)+$/;
@@ -69,6 +70,10 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
 
   const installed = new Set(overview.installed?.plugins ?? []);
   const dirty = desired.join('|') !== overview.desiredPlugins.join('|');
+  const needUpload = pluginsOutsideBuild(overview, desired);
+  const blocked = needUpload.length > 0 || (desired.length > 0 && !overview.pluginBuildAvailable);
+  // The build with plugins always contains all of them; anything else in the installed Caddy goes with the next install.
+  const willBeRemoved = [...installed].filter((p) => !desired.includes(p) && (desired.length === 0 || !isBundledPlugin(overview, p)));
   const add = (p: string) => setDesired((d) => (d.includes(p) ? d : [...d, p]));
   const remove = (p: string) => setDesired((d) => d.filter((x) => x !== p));
 
@@ -86,23 +91,25 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
   const saveList = async () => {
     try {
       await save.mutateAsync(desired);
-      toast.success('Plugin list saved', desired.length ? 'Rebuild Caddy to include the changes.' : undefined);
+      toast.success('Plugin list saved', needUpload.length ? 'Upload a Caddy you built with these plugins.' : 'Choose “Save & install” to apply the changes.');
     } catch (err) {
       feedback.failed(err, { title: 'Could not save the plugin list' });
     }
   };
 
-  const rebuild = async () => {
+  const installBuild = async () => {
     const ok = await confirm({
-      title: 'Rebuild and install Caddy?',
+      title: desired.length === 0 ? 'Install Caddy without plugins?' : 'Install Caddy with plugins?',
       message: (
         <>
-          A custom Caddy build with {desired.length === 0 ? 'no extra plugins (the official release)' : `${desired.length} plugin${desired.length === 1 ? '' : 's'}`} is
-          downloaded{desired.length ? ' from caddyserver.com (no checksum is published for custom builds; the binary is verified by running it)' : ''}, validated
-          against the current configuration and swapped in. Caddy restarts briefly; the previous binary is restored if it fails.
+          {desired.length === 0
+            ? `The official release of Caddy ${overview.pinned.version}`
+            : `The tested build of Caddy ${overview.pinned.version} with all ${overview.bundledPlugins.length} included plugins`}{' '}
+          is downloaded from GitHub, its checksum is verified, it is validated against the current configuration and swapped in. Caddy restarts briefly;
+          the previous binary is restored if it fails.
         </>
       ),
-      confirmLabel: 'Rebuild & install',
+      confirmLabel: 'Install',
     });
     if (!ok) return;
     // mutateAsync: the save below re-keys this component, so continue outside its lifecycle.
@@ -111,7 +118,7 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
       const job = await install.mutateAsync(undefined);
       onJob(job.id);
     } catch (err) {
-      feedback.failed(err, { title: 'Rebuild failed to start' });
+      feedback.failed(err, { title: 'Install failed to start' });
     }
   };
 
@@ -125,8 +132,8 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
             <>
               <ReadOnlyOnNode />
               {roleIsAdmin && (
-                <Button variant="primary" icon={<Hammer size={14} />} loading={install.isPending} onClick={() => void rebuild()}>
-                  Rebuild &amp; install
+                <Button variant="primary" icon={<Download size={14} />} loading={install.isPending} disabled={!!blocked} onClick={() => void installBuild()}>
+                  Install now
                 </Button>
               )}
             </>
@@ -141,8 +148,8 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
               <Button icon={<Save size={14} />} disabled={!dirty} loading={save.isPending} onClick={() => void saveList()}>
                 Save list
               </Button>
-              <Button variant="primary" icon={<Hammer size={14} />} loading={install.isPending} onClick={() => void rebuild()}>
-                Rebuild &amp; install
+              <Button variant="primary" icon={<Download size={14} />} loading={install.isPending} disabled={!!blocked} onClick={() => void installBuild()}>
+                Save &amp; install
               </Button>
             </>
             )
@@ -151,12 +158,28 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
       />
       {managed && (
         <Callout tone="info" className="mb-4" title={`Plugins are managed by ${primaryName || 'the cluster primary'}`}>
-          This node installs the primary’s plugin list automatically after a sync. “Rebuild &amp; install” builds that list here now.
+          This node installs the primary’s plugin list automatically after a sync. “Install now” does it immediately.
         </Callout>
       )}
-      {overview.pluginsOutOfSync && !dirty && (
-        <Callout tone="warning" className="mb-4" title="The installed binary does not match the desired plugins">
-          Choose “Rebuild &amp; install” to download a matching Caddy build.
+      {overview.pluginsOutOfSync && !dirty && !blocked && (
+        <Callout tone="warning" className="mb-4" title="The installed Caddy does not match the desired plugins">
+          Choose “{managed ? 'Install now' : 'Save & install'}” to install the matching build of Caddy {overview.pinned.version}.
+        </Callout>
+      )}
+      {blocked && (
+        <Callout tone="warning" className="mb-4" title={needUpload.length ? 'These plugins need a Caddy you build yourself' : 'No tested build with plugins for this manager version'}>
+          {needUpload.length > 0 ? (
+            <>
+              The tested build does not contain <span className="mono break-all">{needUpload.join(', ')}</span>.{' '}
+            </>
+          ) : (
+            'This version of Caddy Proxy Manager was published without a Caddy build that contains plugins. '
+          )}
+          Save the list, build Caddy {overview.pinned.version} with every plugin on it and upload the file on{' '}
+          <Link to="/caddy/service" className="text-accent-text hover:underline">
+            Service &amp; Updates
+          </Link>
+          . After every update of Caddy Proxy Manager that supports a newer Caddy, you do this again.
         </Callout>
       )}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -167,7 +190,7 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
             description={`${desired.length} selected · installed build: ${overview.installed?.version ?? 'none'}`}
           />
           {desired.length === 0 ? (
-            <EmptyState title="Standard Caddy build" description="No extra plugins. Add packages from the catalog to build a custom Caddy." />
+            <EmptyState title="Standard Caddy build" description="No extra plugins. Add packages from the catalog to install Caddy with plugins." />
           ) : (
             <ul className="divide-y divide-border">
               {desired.map((p) => (
@@ -181,7 +204,7 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
                       Installed
                     </Badge>
                   ) : (
-                    <Badge tone="warning">Pending rebuild</Badge>
+                    <Badge tone="warning">{isBundledPlugin(overview, p) ? 'Not installed yet' : 'Needs your own build'}</Badge>
                   )}
                   {isAdmin && (
                     <Button variant="ghost" size="sm" iconOnly aria-label={`Remove ${p}`} icon={<Trash2 size={14} />} onClick={() => remove(p)} />
@@ -190,10 +213,10 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
               ))}
             </ul>
           )}
-          {[...installed].filter((p) => !desired.includes(p)).length > 0 && (
+          {willBeRemoved.length > 0 && (
             <div className="border-t border-border px-4 py-3 text-xs text-fg-subtle">
-              Will be removed on rebuild:{' '}
-              <span className="mono">{[...installed].filter((p) => !desired.includes(p)).join(', ')}</span>
+              Will be removed on the next install:{' '}
+              <span className="mono">{willBeRemoved.join(', ')}</span>
             </div>
           )}
           {isAdmin && (
@@ -228,7 +251,7 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
         <Card>
           <CardHeader
             title="Package catalog"
-            description="From caddyserver.com (cached). Sorted by downloads."
+            description="From caddyserver.com (cached), sorted by downloads. Plugins in the tested build install with one click."
             actions={catalog.isFetching && <Spinner size={14} label="Searching" />}
           />
           <div className="border-b border-border px-4 py-2.5">
@@ -253,6 +276,11 @@ function PluginsEditor({ overview, onJob }: { overview: BinaryOverview; onJob: (
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="mono truncate text-sm font-medium text-fg">{pkg.path}</span>
+                        {isBundledPlugin(overview, pkg.path) ? (
+                          <Badge tone="success">In the tested build</Badge>
+                        ) : (
+                          <Badge tone="neutral">Needs your own build</Badge>
+                        )}
                         <span className="text-xs text-fg-subtle">{formatCompact(pkg.downloads)} downloads</span>
                         {pkg.repo && (
                           <a

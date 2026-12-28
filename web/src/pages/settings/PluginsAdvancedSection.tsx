@@ -158,7 +158,7 @@ export function PluginsAdvancedSection({
           <Callout tone="warning" title={`DNS provider “${missingProvider}” is not installed`}>
             The installed Caddy binary has no <span className="mono">dns.providers.{missingProvider}</span> module, so Caddy will reject this
             configuration. Add <span className="mono">github.com/caddy-dns/{missingProvider}</span> on the{' '}
-            {pluginsLink(`caddy-dns/${missingProvider}`, 'Plugins page')} and rebuild Caddy first.
+            {pluginsLink(`caddy-dns/${missingProvider}`, 'Plugins page')} and install it first.
           </Callout>
         )}
 
@@ -218,7 +218,7 @@ export function PluginsAdvancedSection({
             </span>
           ))}
           {missingApps.length === 1 ? 'is' : 'are'} not provided by the installed binary. Add the plugin on the{' '}
-          {pluginsLink(missingApps[0], 'Plugins page')} and rebuild Caddy, or Caddy will reject the configuration.
+          {pluginsLink(missingApps[0], 'Plugins page')} and install it, or Caddy will reject the configuration.
         </Callout>
       )}
     </FormSection>

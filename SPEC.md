@@ -180,22 +180,20 @@ Validate: key matches certificate public key; cert not expired (warn only if exp
 | POST /api/caddy/start, /stop, /restart (operator) → CaddyStatus (the same actions for local Windows administrators: `CaddyManager.exe caddy start\|stop\|restart`, via the local control pipe) |
 | POST /api/caddy/service/install, /service/uninstall (admin) → CaddyStatus |
 | GET /api/caddy/binary (viewer) → BinaryOverview |
-| POST /api/caddy/binary/check (operator) → BinaryOverview (forces GitHub check) |
-| POST /api/caddy/binary/install `{ version?: "v2.11.4" }` (admin) → JobInfo (installs latest when omitted; uses desired plugins) |
+| POST /api/caddy/binary/install (admin) → JobInfo (installs `CaddyVersion.Tested` with the desired plugins; 400 for another `version`) |
 | GET /api/caddy/plugins/catalog?q= (viewer) → PluginPackage[] (cached ~6h from `https://caddyserver.com/api/packages`, filtered, top 200) |
 | PUT /api/caddy/plugins `{ plugins: string[] }` (admin) → BinaryOverview |
 | GET/PUT /api/settings/binary (GET viewer, PUT admin) → BinarySettings |
 | GET /api/jobs, GET /api/jobs/{id} (Core; viewer) → JobInfo |
 
 Binary sources: official release zip `https://github.com/caddyserver/caddy/releases/download/<tag>/caddy_<ver>_windows_amd64.zip`
-verified against `caddy_<ver>_checksums.txt` (SHA-512) when no plugins; with plugins
-`https://caddyserver.com/api/download?os=windows&arch=amd64&p=<pkg>&p=<pkg>` (custom build of latest; no checksum
-available → verify it runs `caddy version` and lists the requested packages). Update flow: download to
+verified against `caddy_<ver>_checksums.txt` (SHA-512) when no plugins; with plugins `caddy-with-plugins_<ver>_windows_<arch>.zip`
+from this manager version's GitHub release (built from `caddy-build/`, SHA-512 embedded in the manager). `<ver>` is always
+`CaddyVersion.Tested`; plugins outside that build need an upload. Update flow: download to
 staging → `staging\caddy version` → `staging\caddy validate --config <current caddy.json>` → stop
 Caddy → move current to `.previous` → move staged in → start → wait for admin API (30s) → on failure
-restore `.previous`, start, raise event. Update check: background every `CheckIntervalHours`
-(GitHub `releases/latest`), raising `IEventSink` event (category "update", key "update-available:<ver>",
-alertRule "updateAvailable") once per new version; optional auto-install. On the same cadence, unless
+restore `.previous`, start, raise event. After a manager update an older Caddy is moved to `CaddyVersion.Tested` once,
+never backwards and never over a later upload or rollback. Background every `CheckIntervalHours`, unless
 `BinarySettings.CheckManagerUpdates` is off, the manager checks its own releases (`ManagerReleaseRepo`, empty = the official
 `Pimzino/caddy-proxy-manager`) with one request to `GET /repos/{repo}/releases?per_page=30` (drafts and pre-releases ignored,
 cached 1 h) and raises "manager-update-available:<ver>" once per version with the MSI download link. All GitHub release
@@ -267,7 +265,7 @@ tables with status and add/edit dialogs with tabs, in a modern admin-console loo
 - After every save show the apply result: success toast "Saved and applied", warning toast when `writtenOnly`, and an error dialog showing Caddy's error text for 422.
 - Dashboard: status cards (Caddy service, version/update, hosts, certificates expiring, readiness pass/warn/fail, upstream health), recent events, quick actions.
 - Readiness page: machine summary (hostname, OS, domain, network profiles), checks grouped by category with status icons, expandable details, copyable PowerShell scripts, "Fix" buttons (admin), "Run checks" button, GPO script panel with copy/download when domain joined.
-- Caddy page: service state + Start/Stop/Restart/Install service; binary installed vs latest with release notes; "Update to vX" button → job progress log (poll `/api/jobs/{id}`); plugins page with catalog search, desired plugins list, "Rebuild with plugins" action; configuration page with generated/running JSON viewer, revisions list, apply button, Caddyfile mode editor.
+- Caddy page: service state + Start/Stop/Restart/Install service; binary installed vs supported version with release notes; "Update to vX" button → job progress log (poll `/api/jobs/{id}`); plugins page with catalog search, desired plugins list, "Save & install" action; configuration page with generated/running JSON viewer, revisions list, apply button, Caddyfile mode editor.
 - Certificates: table incl. ACME/internal/custom with expiry colour, "Add certificate" dialog (Upload PEM, Upload PFX, Paste PEM, Reference file path on disk/share), used-by hosts, download internal root CA.
 - Settings: Caddy (ACME email/CA/EAB, ports, HTTP/3, default site, trusted proxies, log level, cert store path, config mode), Updates (auto check/install, interval, outbound proxy), UI (port, bind, HTTPS), Notifications (SMTP form + test button, webhook, alert rule toggles, cooldown).
 - First run: Setup page (token from `C:\ProgramData\CaddyProxyManager\setup-token.txt`, admin email/name/password); Login page.
@@ -503,7 +501,7 @@ Nav: **Overview** gains **Servers** (`/servers`, `/servers/:id`) and **Traffic**
   avg duration), time-series chart, top hosts, top clients, status codes. Hand-written SVG charts (no chart library).
 - Dashboard: traffic KPI card (24 h) with sparkline + servers card.
 - Settings > Caddy: ACME challenge section (default challenge, DNS provider picker from the catalog with typed fields, secret
-  fields write-only, propagation/TTL/resolvers/override domain, "plugin not installed → Add plugin and rebuild Caddy" flow using
+  fields write-only, propagation/TTL/resolvers/override domain, "plugin not installed → Add plugin and install" flow using
   existing PUT /api/caddy/plugins + POST /api/caddy/binary/install + job dialog), traffic statistics toggle.
 - Settings > Cluster (new tab): role/status, Join cluster (paste token) / Leave, shared storage form (backend radio,
   path/redis fields/custom JSON, plugin hints).

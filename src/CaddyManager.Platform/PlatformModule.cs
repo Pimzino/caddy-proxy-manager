@@ -14,7 +14,7 @@ public static class PlatformModule
 {
     /// <summary>
     /// Registers the Caddy host (Windows service on Windows unless CM_CADDY_HOST=process; child process elsewhere),
-    /// the binary manager, readiness service, bootstrapper and update checker.
+    /// the binary manager, readiness service, bootstrapper, pinned Caddy updater and update checker.
     /// </summary>
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
     {
@@ -29,6 +29,8 @@ public static class PlatformModule
         services.AddSingleton<IReadinessService>(sp => sp.GetRequiredService<ReadinessService>());
         services.AddSingleton<CaddyBootstrapper>();
         services.AddHostedService(sp => sp.GetRequiredService<CaddyBootstrapper>());
+        services.AddSingleton<PinnedCaddyUpdater>();
+        services.AddHostedService(sp => sp.GetRequiredService<PinnedCaddyUpdater>());
         services.AddSingleton<UpdateChecker>();
         services.AddHostedService(sp => sp.GetRequiredService<UpdateChecker>());
         // Caddy start/stop/restart for local administrators (tray, CaddyManager.exe caddy ...); Windows only.

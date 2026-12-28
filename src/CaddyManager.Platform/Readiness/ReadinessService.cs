@@ -794,7 +794,7 @@ public sealed partial class ReadinessService(
         {
             ("connectivity.letsencrypt", "acme-v02.api.letsencrypt.org", "ACME certificates (Let's Encrypt)", acmeNeeded, true),
             ("connectivity.github", "api.github.com", "Caddy update checks and downloads (GitHub)", false, false),
-            ("connectivity.caddyserver", "caddyserver.com", "plugin catalog and custom builds", false, false),
+            ("connectivity.caddyserver", "caddyserver.com", "plugin catalog", false, false),
         };
         var tasks = targets.Select(t => (t.UsedByCaddy ? caddyProxy is not null : proxy is not null)
             ? ProxiedProbeAsync(t.Id, t.Host, t.Purpose, t.Required, t.UsedByCaddy, proxy!, ct)

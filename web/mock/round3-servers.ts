@@ -128,7 +128,7 @@ function initialServers(now: number): MockServer[] {
       { name: 'C:\\', label: 'System', totalBytes: 127 * GiB, freeBase: 41.6 * GiB },
       { name: 'D:\\', label: 'Data', totalBytes: 512 * GiB, freeBase: 318 * GiB },
     ],
-    caddyVersion: 'v2.11.4',
+    caddyVersion: 'v2.11.9',
     caddyStartedMs: now - 3 * DAY - 4 * HOUR,
     bootMs: now - 23 * DAY,
     managerStartMs: now - 3 * DAY - 4 * HOUR - 40 * SEC,
@@ -189,7 +189,7 @@ function initialServers(now: number): MockServer[] {
       appliedRevision: REV_OLD,
       lastSyncMs: now - 2 * DAY - 5 * HOUR,
       syncError: 'Node did not answer the sync request within 30 s.',
-      syncWarnings: ['Caddy on this node is v2.10.2; the primary runs v2.11.4.'],
+      syncWarnings: ['Caddy on this node is v2.10.2; the primary runs v2.11.9.'],
     },
   ];
 }
@@ -598,7 +598,7 @@ export function round3ServersRoutes(h: MockHelpers): MockRoute[] {
         cpus: 4,
         memTotal: 8 * GiB,
         disks: [{ name: 'C:\\', label: 'System', totalBytes: 127 * GiB, freeBase: 88 * GiB }],
-        caddyVersion: 'v2.11.4',
+        caddyVersion: 'v2.11.9',
         caddyStartedMs: now + 25 * SEC,
         bootMs: now - 4 * DAY,
         managerStartMs: now - 4 * DAY,
@@ -704,7 +704,7 @@ export function round3ServersRoutes(h: MockHelpers): MockRoute[] {
       requireRole(s, 'admin');
       const srv = find(c.params.id);
       if (srv.id !== 'local') requireReachable(srv);
-      const version = (c.body as { version?: string }).version ?? s.binary.latest?.version ?? 'v2.11.4';
+      const version = s.binary.pinned.version;
       const job: ServerJob = {
         id: newId(),
         kind: 'caddy-install',

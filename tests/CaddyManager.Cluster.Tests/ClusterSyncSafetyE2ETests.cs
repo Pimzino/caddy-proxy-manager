@@ -7,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CaddyManager.Core;
+using CaddyManager.Platform.Binary;
 using CaddyManager.Core.Models;
 using Xunit.Abstractions;
 using static CaddyManager.Cluster.Tests.ClusterE2ETests;
@@ -52,10 +53,15 @@ public sealed class ClusterSyncSafetyE2ETests(ITestOutputHelper output)
             var jobs = N.Services.GetRequiredService<IJobRunner>();
             int RebuildJobs() => jobs.Recent(100).Count(j => j.Kind == "caddy-install");
             // The node's outbound proxy accepts connections and never answers: the Caddy build download hangs (like a node
-            // behind a proxy that does not let caddyserver.com through).
+            // behind a proxy that does not let github.com through).
             var binary = N.Store.GetSettings<BinarySettings>();
             binary.OutboundProxy = $"http://127.0.0.1:{proxy.Port}";
             N.Store.SaveSettings(binary);
+            // Test builds of the manager have no published Caddy with plugins: name one, so that the install starts and hangs.
+            N.Services.GetRequiredService<CaddyBinaryManager>().PluginBuild = new CaddyPluginBuild(CaddyVersion.Tested, "owner/cpm", "v9.9.9", new()
+            {
+                [$"{CaddyPlatform.Current.GoOs}_{CaddyPlatform.Current.GoArch}"] = new("caddy-with-plugins.zip", new string('0', 128)),
+            });
             // The node's store must never hold content its Caddy does not run (checked continuously in the background).
             var storeViolations = new List<string>();
             using var watching = new CancellationTokenSource();

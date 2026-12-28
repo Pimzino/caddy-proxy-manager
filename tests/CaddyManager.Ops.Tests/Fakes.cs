@@ -48,9 +48,6 @@ public sealed class FakeBinaryManager : ICaddyBinaryManager
     public Task<InstalledBinary?> GetInstalledAsync(CancellationToken ct = default) =>
         Task.FromResult<InstalledBinary?>(new InstalledBinary { Version = "v2.11.4" });
 
-    public Task<ReleaseInfo?> GetLatestAsync(bool force = false, CancellationToken ct = default) =>
-        Task.FromResult<ReleaseInfo?>(new ReleaseInfo { Version = "v2.11.4" });
-
     public async Task<BinaryOverview> GetOverviewAsync(CancellationToken ct = default)
     {
         if (Hang) await Task.Delay(Timeout.Infinite, CancellationToken.None);

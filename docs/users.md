@@ -31,8 +31,8 @@ Accounts come from two sources:
 | Access lists | View | Add, edit, delete | Same as operator |
 | Certificates: **Upload PEM**, **Upload PFX**, **Paste PEM**, replace by upload, sync, delete | View | Yes | Yes |
 | Certificates: **File path**, **PFX on disk/share**, **Windows store** | – | – | Yes |
-| **Caddy › Service & Updates**: **Start**, **Stop**, **Restart**, **Check now** | View | Yes | Yes |
-| Caddy Windows service install, repair, uninstall; install a specific Caddy version, upload a binary, roll back | – | – | Yes |
+| **Caddy › Service & Updates**: **Start**, **Stop**, **Restart** | View | Yes | Yes |
+| Caddy Windows service install, repair, uninstall; install Caddy, upload a binary, roll back | – | – | Yes |
 | **Caddy › Plugins** | View | View | Change |
 | **Caddy › Configuration** | View, secrets masked | View, secrets masked; **Apply now** | Full view; **Import Caddyfile**; Caddyfile mode |
 | **Server › Readiness** | View results and the GPO script | **Run checks** | **Run checks** and **Fix** |

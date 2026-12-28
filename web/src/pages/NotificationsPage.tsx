@@ -346,7 +346,7 @@ function NotificationsForm({ settings }: { settings: NotificationSettings }) {
               </Field>
             )}
           </div>
-          <SwitchField label="Caddy update available" checked={form.alertUpdateAvailable} onChange={(v) => set('alertUpdateAvailable', v)} />
+          <SwitchField label="Updates" description="A new Caddy Proxy Manager version is available, or installing Caddy failed or needs an upload." checked={form.alertUpdateAvailable} onChange={(v) => set('alertUpdateAvailable', v)} />
           <SwitchField label="Readiness check failures" description="New failures found by the daily readiness run." checked={form.alertReadinessFailure} onChange={(v) => set('alertReadinessFailure', v)} />
           <SwitchField
             label="Server offline"

@@ -184,7 +184,7 @@ public sealed class NodeRpcHandler(
             {
                 var version = args["version"]?.GetValue<string>();
                 var job = Required<ICaddyBinaryManager>().StartInstallOrUpdate(string.IsNullOrWhiteSpace(version) ? null : version.Trim());
-                Audit("install", "caddyBinary", version ?? "latest", "Started by the cluster primary");
+                Audit("install", "caddyBinary", job.Title, "Started by the cluster primary");
                 return Node(job);
             }
             case "job":

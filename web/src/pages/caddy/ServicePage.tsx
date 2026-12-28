@@ -6,7 +6,6 @@ import {
   ExternalLink,
   MoreHorizontal,
   Play,
-  RefreshCw,
   RotateCw,
   Server,
   Square,
@@ -19,7 +18,6 @@ import {
   useBinaryOverview,
   useCaddyAction,
   useCaddyStatus,
-  useCheckForUpdates,
   useInstallBinary,
   useRollbackBinary,
   useUploadBinary,
@@ -47,7 +45,6 @@ import {
   EmptyState,
   Field,
   FileInput,
-  Input,
   LoadingBlock,
   PageHeader,
   StatusDot,
@@ -62,32 +59,32 @@ import {
   useToast,
 } from '@/components/ui';
 import { formatDateTime, formatNumber, formatRelative } from '@/lib/format';
+import { pluginsOutsideBuild } from '@/lib/plugins';
 import { useNow } from '@/lib/useNow';
 
 export default function ServicePage() {
   const status = useCaddyStatus();
   const binary = useBinaryOverview();
   const [jobId, setJobId] = useState<string | null>(null);
-  const [versionDialog, setVersionDialog] = useState(false);
   const [uploadDialog, setUploadDialog] = useState(false);
 
   return (
     <>
-      <PageHeader title="Service & Updates" description="Control the Caddy service and keep the Caddy binary up to date." />
+      <PageHeader title="Service & Updates" description="Control the Caddy service and the Caddy version it runs." />
       <ManagerUpdateCallout className="mb-4" />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <ServiceCard status={status.data} error={status.error} loading={status.isPending} />
-        <BinaryCard onJob={setJobId} onPickVersion={() => setVersionDialog(true)} onUpload={() => setUploadDialog(true)} />
+        <BinaryCard onJob={setJobId} onUpload={() => setUploadDialog(true)} />
       </div>
-      {(binary.data?.latest?.notes || binary.data?.latest?.notesHtml) && (
+      {(binary.data?.pinned.notes || binary.data?.pinned.notesHtml) && (
         <Card className="mt-4">
           <CardHeader
-            title={`Release notes — ${binary.data.latest.version}`}
-            description={binary.data.latest.publishedAt ? `Published ${formatDateTime(binary.data.latest.publishedAt)}` : undefined}
+            title={`Release notes — ${binary.data.pinned.version}`}
+            description={binary.data.pinned.publishedAt ? `Published ${formatDateTime(binary.data.pinned.publishedAt)}` : undefined}
             actions={
-              binary.data.latest.url && (
+              binary.data.pinned.url && (
                 <a
-                  href={binary.data.latest.url}
+                  href={binary.data.pinned.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-sm text-accent-text hover:underline"
@@ -98,14 +95,13 @@ export default function ServicePage() {
             }
           />
           <CardBody className="max-h-[420px] overflow-y-auto text-sm text-fg-muted">
-            <ReleaseNotes release={binary.data.latest} />
+            <ReleaseNotes release={binary.data.pinned} />
           </CardBody>
         </Card>
       )}
       <UpstreamsCard />
       <JobDialog jobId={jobId} onClose={() => setJobId(null)} />
-      {versionDialog && <InstallVersionDialog onClose={() => setVersionDialog(false)} onJob={setJobId} />}
-      {uploadDialog && <UploadBinaryDialog onClose={() => setUploadDialog(false)} onJob={setJobId} />}
+      {uploadDialog && <UploadBinaryDialog pinned={binary.data?.pinned.version} onClose={() => setUploadDialog(false)} onJob={setJobId} />}
     </>
   );
 }
@@ -213,7 +209,7 @@ function ServiceCard({ status, error, loading }: { status?: CaddyStatus; error: 
           <div className="flex flex-col gap-4">
             {!status.binaryInstalled && (
               <Callout tone="warning" title="Caddy is not installed">
-                Install the Caddy binary from the panel on the right. The manager downloads the official release and verifies its checksum.
+                Install the Caddy binary from the panel on the right. The manager downloads the version it was tested with and verifies its checksum.
               </Callout>
             )}
             {status.binaryInstalled && isService && !status.serviceInstalled && (
@@ -267,28 +263,36 @@ function ServiceCard({ status, error, loading }: { status?: CaddyStatus; error: 
   );
 }
 
-function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) => void; onPickVersion: () => void; onUpload: () => void }) {
+function BinaryCard({ onJob, onUpload }: { onJob: (id: string) => void; onUpload: () => void }) {
   const openManagerUpdate = useOpenManagerUpdate();
-  const { canOperate, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
   const binary = useBinaryOverview();
-  const check = useCheckForUpdates();
   const install = useInstallBinary();
   const rollback = useRollbackBinary();
   const feedback = useFeedback();
   const confirm = useConfirm();
-  const toast = useToast();
-  const now = useNow(60_000);
   const o = binary.data;
+  const pinned = o?.pinned.version ?? '';
+  // Installed, not the supported version, and not older than it.
+  const newer = !!o?.versionMismatch && !o.updateAvailable;
+  const needUpload = pluginsOutsideBuild(o, o?.desiredPlugins ?? []);
+  // The manager can only install what it was tested with: the official release, or the published build with plugins.
+  const blocked = !o
+    ? null
+    : needUpload.length > 0
+      ? 'upload'
+      : o.desiredPlugins.length > 0 && !o.pluginBuildAvailable
+        ? 'noBuild'
+        : null;
 
   const startInstall = async () => {
     if (!o) return;
-    const target = o.latest?.version;
-    const verb = o.installed ? 'Update' : 'Install';
+    const verb = !o.installed ? 'Install' : o.updateAvailable ? 'Update' : newer ? 'Replace' : 'Reinstall';
     const ok = await confirm({
-      title: o.installed ? `Update Caddy to ${target ?? 'the latest version'}?` : 'Install Caddy?',
+      title: !o.installed ? `Install Caddy ${pinned}?` : o.updateAvailable ? `Update Caddy to ${pinned}?` : newer ? `Replace Caddy ${o.installed.version} with ${pinned}?` : `Reinstall Caddy ${pinned}?`,
       message: (
         <>
-          The new binary is downloaded{o.desiredPlugins.length ? ' (custom build with your plugins)' : ' and its checksum verified'}, and
+          Caddy {pinned} is downloaded{o.desiredPlugins.length ? ' (the tested build with plugins)' : ' (the official release)'}, its checksum is verified and
           the current configuration is validated against it.
           {o.installed && ' Caddy is then restarted — expect a few seconds of downtime. If it fails to start, the previous version is restored automatically.'}
         </>
@@ -332,29 +336,10 @@ function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) =>
         description={o?.platform ? `Platform ${o.platform}` : undefined}
         actions={
           <>
-            {canOperate && (
-              <Button
-                size="sm"
-                icon={<RefreshCw size={14} />}
-                loading={check.isPending}
-                onClick={() =>
-                  check.mutate(undefined, {
-                    onSuccess: (r) =>
-                      r.updateAvailable
-                        ? toast.info('Update available', `Caddy ${r.latest?.version} is available.`)
-                        : toast.success('Caddy is up to date', r.latest ? `Latest release: ${r.latest.version}` : undefined),
-                    onError: (err) => feedback.failed(err, { title: 'Could not check for updates' }),
-                  })
-                }
-              >
-                Check now
-              </Button>
-            )}
             {isAdmin && o && (
               <DropdownMenu
                 width={250}
                 items={[
-                  { label: 'Install specific version…', icon: <Download size={14} />, onSelect: onPickVersion },
                   { label: 'Upload binary (offline)…', icon: <Upload size={14} />, onSelect: onUpload },
                   {
                     label: `Roll back to ${o.previousVersion ?? 'previous version'}`,
@@ -378,37 +363,76 @@ function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) =>
           </Callout>
         ) : o ? (
           <div className="flex flex-col gap-4">
-            {o.updateAvailable && o.latest && (
+            {blocked && (!o.installed || o.versionMismatch || o.pluginsOutOfSync) ? (
               <Callout
-                tone="info"
-                title={`Caddy ${o.latest.version} is available`}
+                tone="warning"
+                title={blocked === 'upload' ? 'Your plugins need a Caddy you build yourself' : 'No tested build with plugins for this manager version'}
                 actions={
                   isAdmin && (
-                    <Button size="sm" variant="primary" onClick={() => void startInstall()} loading={install.isPending}>
-                      Update to {o.latest.version}
+                    <Button size="sm" icon={<Upload size={14} />} onClick={onUpload}>
+                      Upload binary…
                     </Button>
                   )
                 }
               >
-                Installed: <span className="mono">{o.installed?.version ?? 'none'}</span>. Review the release notes below before updating.
+                {blocked === 'upload' ? (
+                  <>
+                    The tested build does not contain <span className="mono break-all">{needUpload.join(', ')}</span>. Build Caddy {pinned} with your plugins
+                    and upload it, or remove {needUpload.length === 1 ? 'the plugin' : 'these plugins'} on the{' '}
+                    <Link to="/caddy/plugins" className="text-accent-text hover:underline">
+                      Plugins page
+                    </Link>
+                    .{o.installed && ' Until then, the installed Caddy is left as it is.'}
+                  </>
+                ) : (
+                  <>
+                    This version of Caddy Proxy Manager was published without a Caddy build that contains plugins. Build Caddy {pinned} with your plugins and
+                    upload it.
+                  </>
+                )}
               </Callout>
-            )}
-            {!o.installed && (
+            ) : !o.installed ? (
               <Callout
                 tone="warning"
                 title="No Caddy binary installed"
                 actions={
                   isAdmin && (
                     <Button size="sm" variant="primary" onClick={() => void startInstall()} loading={install.isPending}>
-                      Install Caddy{o.latest ? ` ${o.latest.version}` : ''}
+                      Install Caddy {pinned}
                     </Button>
                   )
                 }
               >
-                The manager downloads Caddy from GitHub (or from caddyserver.com when plugins are selected).
+                The manager downloads the Caddy version it was tested with from GitHub and verifies its checksum.
               </Callout>
+            ) : (
+              o.versionMismatch && (
+                <Callout
+                  tone={newer ? 'warning' : 'info'}
+                  title={newer ? `Caddy ${o.installed.version} is not tested with this manager` : `Caddy ${pinned} is the supported version`}
+                  actions={
+                    isAdmin && (
+                      <Button size="sm" variant="primary" onClick={() => void startInstall()} loading={install.isPending}>
+                        {newer ? `Install supported version ${pinned}` : `Update to ${pinned}`}
+                      </Button>
+                    )
+                  }
+                >
+                  {newer ? (
+                    <>
+                      This version of Caddy Proxy Manager supports <span className="mono">{pinned}</span>. A newer Caddy can behave differently or reject
+                      the generated configuration.
+                    </>
+                  ) : (
+                    <>
+                      Installed: <span className="mono">{o.installed.version}</span>. This version of Caddy Proxy Manager is tested with{' '}
+                      <span className="mono">{pinned}</span>. Review the release notes below before updating.
+                    </>
+                  )}
+                </Callout>
+              )
             )}
-            {o.pluginsOutOfSync && (
+            {o.pluginsOutOfSync && !blocked && (
               <Callout
                 tone="warning"
                 title="Plugins out of sync"
@@ -418,7 +442,7 @@ function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) =>
                   </Link>
                 }
               >
-                The installed binary does not contain exactly the desired plugins. Rebuild to apply them.
+                The installed Caddy does not match the desired plugins. Install the matching build to apply them.
               </Callout>
             )}
             <DescriptionList
@@ -428,7 +452,13 @@ function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) =>
                   value: o.installed ? (
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="mono">{o.installed.version}</span>
-                      {o.updateAvailable ? <Badge tone="info">Update available</Badge> : o.latest ? <Badge tone="success">Latest</Badge> : null}
+                      {o.updateAvailable ? (
+                        <Badge tone="info">Update available</Badge>
+                      ) : newer ? (
+                        <Badge tone="warning">Untested version</Badge>
+                      ) : (
+                        <Badge tone="success">Supported</Badge>
+                      )}
                     </span>
                   ) : (
                     'Not installed'
@@ -436,17 +466,14 @@ function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) =>
                 },
                 { label: 'Installed on', value: formatDateTime(o.installed?.installedAt), hidden: !o.installed?.installedAt },
                 {
-                  label: 'Latest release',
-                  value: o.latest ? (
+                  label: 'Supported version',
+                  value: (
                     <span>
-                      <span className="mono">{o.latest.version}</span>
-                      {o.latest.publishedAt && <span className="text-fg-subtle"> · {formatRelative(o.latest.publishedAt, now)}</span>}
+                      <span className="mono">{pinned}</span>
+                      <span className="text-fg-subtle"> · set by the Caddy Proxy Manager version</span>
                     </span>
-                  ) : (
-                    'Unknown (not checked yet or GitHub unreachable)'
                   ),
                 },
-                { label: 'Last checked', value: o.lastCheckedAt ? formatRelative(o.lastCheckedAt, now) : 'Never' },
                 {
                   label: 'Plugins',
                   value:
@@ -491,10 +518,10 @@ function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) =>
                 },
               ]}
             />
-            {isAdmin && o.installed && !o.updateAvailable && (
+            {isAdmin && o.installed && !o.versionMismatch && !blocked && (
               <div>
                 <Button size="sm" icon={<Download size={14} />} onClick={() => void startInstall()} loading={install.isPending}>
-                  Reinstall {o.latest?.version ?? 'latest'}
+                  Reinstall {pinned}
                 </Button>
               </div>
             )}
@@ -505,56 +532,11 @@ function BinaryCard({ onJob, onPickVersion, onUpload }: { onJob: (id: string) =>
   );
 }
 
-function InstallVersionDialog({ onClose, onJob }: { onClose: () => void; onJob: (id: string) => void }) {
-  const [version, setVersion] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const install = useInstallBinary();
-  const feedback = useFeedback();
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const v = version.trim().startsWith('v') ? version.trim() : `v${version.trim()}`;
-    if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v)) {
-      setError('Enter a release tag such as v2.11.4.');
-      return;
-    }
-    install.mutate(v, {
-      onSuccess: (job) => {
-        onClose();
-        onJob(job.id);
-      },
-      onError: (err) => feedback.failed(err, { title: 'Install failed to start' }),
-    });
-  };
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      size="sm"
-      title="Install a specific version"
-      description="Use this to roll back or pin a version. Plugins are only available for the latest version."
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="install-version" variant="primary" loading={install.isPending}>
-            Install
-          </Button>
-        </>
-      }
-    >
-      <form id="install-version" onSubmit={submit} noValidate>
-        <Field label="Version" error={error} hint="GitHub release tag of caddyserver/caddy.">
-          <Input mono placeholder="v2.11.4" value={version} onChange={(e) => { setVersion(e.target.value); setError(null); }} />
-        </Field>
-      </form>
-    </Dialog>
-  );
-}
-
 const SHA512_RE = /^[0-9a-f]{128}$/i;
 const BINARY_NAME_RE = /\.(exe|zip|tar\.gz)$/i;
 
 /** Offline / air-gapped install: upload caddy.exe or an official release archive; runs the same verified swap as an update. */
-function UploadBinaryDialog({ onClose, onJob }: { onClose: () => void; onJob: (id: string) => void }) {
+function UploadBinaryDialog({ pinned, onClose, onJob }: { pinned?: string; onClose: () => void; onJob: (id: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [sha512, setSha512] = useState('');
   const [errors, setErrors] = useState<{ file?: string; sha512?: string; general?: string }>({});
@@ -599,7 +581,7 @@ function UploadBinaryDialog({ onClose, onJob }: { onClose: () => void; onJob: (i
       onClose={onClose}
       dismissible={!upload.isPending}
       title="Upload a Caddy binary"
-      description="For servers without Internet access. The file goes through the same checks as an online update: version check, validation of the current configuration, swap with automatic rollback."
+      description="For servers without Internet access and for a Caddy you built with other plugins. The file goes through the same checks as an online update: version check, validation of the current configuration, swap with automatic rollback."
       footer={
         <>
           <Button onClick={onClose} disabled={upload.isPending}>
@@ -613,14 +595,21 @@ function UploadBinaryDialog({ onClose, onJob }: { onClose: () => void; onJob: (i
     >
       <form id="upload-binary" onSubmit={submit} noValidate className="flex flex-col gap-4">
         {errors.general && <Callout tone="danger">{errors.general}</Callout>}
+        {pinned && (
+          <Callout tone="warning" title={`Use Caddy ${pinned}`}>
+            This version of Caddy Proxy Manager is tested with <span className="mono">{pinned}</span> only. Any other version is untested: it can reject the
+            configuration or behave differently. Use one only in an emergency, for example for an urgent security fix.
+          </Callout>
+        )}
         <Field
           label="Binary or release archive"
           required
           error={errors.file}
           hint={
             <>
-              <span className="mono">caddy.exe</span> (for example a custom build from caddyserver.com/download with your plugins), or the official
-              archive <span className="mono">caddy_&lt;version&gt;_windows_amd64.zip</span> from GitHub.
+              <span className="mono">caddy.exe</span> (for example one you built with your plugins), the official archive{' '}
+              <span className="mono">caddy_{pinned?.replace(/^v/, '') ?? '<version>'}_windows_amd64.zip</span>, or{' '}
+              <span className="mono">caddy-with-plugins_…_windows_amd64.zip</span> from this manager version’s GitHub release.
             </>
           }
         >

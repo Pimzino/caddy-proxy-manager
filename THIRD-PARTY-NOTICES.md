@@ -6,10 +6,11 @@ includes the third-party components below, each under its own license.
 ## Caddy (not bundled)
 
 [Caddy](https://github.com/caddyserver/caddy) is **not** included in this distribution. The manager downloads the
-official Caddy binary from GitHub releases (or a custom build from caddyserver.com) at runtime, on the
-administrator's request. Caddy is licensed under the Apache License 2.0; Caddy plugins selected by the
-administrator are licensed by their respective authors. "Caddy" is a trademark of its owner; this project is
-independent and not affiliated with or endorsed by the Caddy project.
+official Caddy binary from GitHub releases at runtime. When plugins are selected, it downloads the Caddy build with
+plugins that is published with each release of Caddy Proxy Manager (`caddy-with-plugins_<version>_windows_<arch>.zip`,
+source: `caddy-build/`); the licenses of everything in that build are in `THIRD-PARTY-LICENSES.txt` inside the archive.
+Caddy is licensed under the Apache License 2.0; its plugins are licensed by their respective authors. "Caddy" is a
+trademark of its owner; this project is independent and not affiliated with or endorsed by the Caddy project.
 
 ## Bundled components
 

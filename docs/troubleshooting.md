@@ -113,7 +113,7 @@ When you save a change that Caddy refuses, a dialog titled **Caddy rejected the 
 
 - Read Caddy's error in the dialog. It names the part of the configuration it refused.
 - **Caddy › Configuration › Revisions** lists recent attempts, with **Applied** or **Rejected**.
-- If the error names a module Caddy does not have, add the plugin on **Caddy › Plugins** and rebuild Caddy. See [Plugins](plugins.md).
+- If the error names a module Caddy does not have, add the plugin on **Caddy › Plugins** and install it. See [Plugins](plugins.md).
 
 Two other outcomes look similar:
 
@@ -128,7 +128,7 @@ The **Streams** page shows "The installed Caddy binary does not include the laye
 
 1. Click **Open Plugins**, or go to **Caddy › Plugins**.
 2. Add `github.com/mholt/caddy-l4`.
-3. Click **Rebuild & install**.
+3. Click **Save & install**.
 
 The streams become active when Caddy runs with the plugin. See [Streams](streams.md).
 

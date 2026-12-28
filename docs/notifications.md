@@ -174,7 +174,7 @@ The alert rules decide which events are sent by e-mail and webhook. All rules ar
 | Configuration rejected | Caddy refused a configuration, a cluster node could not apply the configuration, or a scheduled backup failed. |
 | Upstream unhealthy | A proxy backend fails its health checks. |
 | Certificate expiring | A certificate expires within **Warn this many days before expiry**, has expired or cannot be read, a certificate has not been issued for a host, or a certificate could not be synchronised with its source. |
-| Caddy update available | A new Caddy or Caddy Proxy Manager version is available, or a Caddy install, update or rollback failed. |
+| Updates | A new Caddy Proxy Manager version is available, a Caddy install, update or rollback failed, or Caddy was not updated because you must upload a build with your plugins. |
 | Readiness check failures | A readiness run (daily or started with **Run checks**) finds a new failure. |
 | Server offline | A cluster node stopped answering the primary (3 missed heartbeats, about 45 seconds). Only a primary sends it. |
 

@@ -1205,7 +1205,7 @@ public static partial class CaddyConfigGenerator
         if (modules is not null && modules.Contains(NtlmModule, StringComparer.Ordinal)) return true;
         ctx.Warn(modules is null
             ? $"Host '{label}': Windows authentication (NTLM) pass-through needs Caddy's http_ntlm transport, but the modules of the Caddy binary are unknown (is Caddy installed?), so the host is proxied with the standard transport and NTLM/Negotiate logins will fail. Install Caddy with the plugin '{NtlmPlugin}' (Caddy > Plugins)."
-            : $"Host '{label}': Windows authentication (NTLM) pass-through needs Caddy's http_ntlm transport, which the installed Caddy binary does not include, so the host is proxied with the standard transport and NTLM/Negotiate logins will fail. Add the plugin '{NtlmPlugin}' under Caddy > Plugins and rebuild Caddy.");
+            : $"Host '{label}': Windows authentication (NTLM) pass-through needs Caddy's http_ntlm transport, which the installed Caddy binary does not include, so the host is proxied with the standard transport and NTLM/Negotiate logins will fail. Add the plugin '{NtlmPlugin}' under Caddy > Plugins and install it.");
         return false;
     }
 
@@ -1948,7 +1948,7 @@ public static partial class CaddyConfigGenerator
         {
             var provider = DnsProviderCatalog.Normalize(s.DnsProvider)!;
             if (ctx.Input.InstalledModules is { } installed && !installed.Contains(DnsProviderCatalog.ModulePrefix + provider, StringComparer.Ordinal))
-                ctx.Warn($"The DNS provider '{provider}' is not included in the installed Caddy binary (module '{DnsProviderCatalog.ModulePrefix}{provider}'), so DNS challenges fail. Add the plugin '{DnsProviderCatalog.PackagePrefix}{provider}' under Caddy > Plugins and rebuild Caddy.");
+                ctx.Warn($"The DNS provider '{provider}' is not included in the installed Caddy binary (module '{DnsProviderCatalog.ModulePrefix}{provider}'), so DNS challenges fail. Add the plugin '{DnsProviderCatalog.PackagePrefix}{provider}' under Caddy > Plugins and install it.");
             var dns = DnsChallenge(s, ctx);
             // The selected provider wins over a legacy challenges.dns.provider in the ACME issuer JSON: deep-merging the
             // two would mix both providers' fields into one object that no plugin accepts (Caddy rejects the config).
@@ -1973,7 +1973,7 @@ public static partial class CaddyConfigGenerator
         }
         if (legacyDnsProvider is not null && acmeNames.Count > 0 && ctx.Input.InstalledModules is { } modules
             && !modules.Contains("dns.providers." + legacyDnsProvider, StringComparer.Ordinal))
-            ctx.Warn($"The ACME issuer JSON uses the DNS provider '{legacyDnsProvider}', but the installed Caddy binary does not include the module 'dns.providers.{legacyDnsProvider}'. Add the matching caddy-dns plugin (e.g. {DnsProviderCatalog.PackagePrefix}{legacyDnsProvider}) under Caddy > Plugins and rebuild Caddy.");
+            ctx.Warn($"The ACME issuer JSON uses the DNS provider '{legacyDnsProvider}', but the installed Caddy binary does not include the module 'dns.providers.{legacyDnsProvider}'. Add the matching caddy-dns plugin (e.g. {DnsProviderCatalog.PackagePrefix}{legacyDnsProvider}) under Caddy > Plugins and install it.");
         if (policies.Count > 0) tls["automation"] = new JsonObject { ["policies"] = policies };
 
         return tls.Count == 0 ? null : tls;

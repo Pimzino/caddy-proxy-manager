@@ -1,6 +1,6 @@
 # Caddy service and updates
 
-The **Caddy › Service & Updates** page controls the Caddy web server that serves your sites and keeps the Caddy program up to date. Every role can open the page. Starting, stopping and restarting Caddy needs the **Operator** role; installing, updating, uploading and rolling back Caddy needs the **Admin** role.
+The **Caddy › Service & Updates** page controls the Caddy web server that serves your sites and shows which version of Caddy it runs. Every role can open the page. Starting, stopping and restarting Caddy needs the **Operator** role; installing, updating, uploading and rolling back Caddy needs the **Admin** role.
 
 ## What the page shows
 
@@ -10,8 +10,8 @@ The page has these parts:
 
 - A notice when a new version of Caddy Proxy Manager itself is available. See [Updates](updates.md#manager-updates).
 - The **Caddy service** card: whether Caddy runs, with the buttons to start, stop and restart it.
-- The **Caddy binary** card: the installed Caddy version, the latest release and the update actions.
-- **Release notes**, followed by the version: the notes of the latest Caddy release, with a **View on GitHub** link. It appears when the release has notes.
+- The **Caddy binary** card: the installed Caddy version, the version this manager supports and the install actions.
+- **Release notes**, followed by the version: the notes of the supported Caddy release, with a **View on GitHub** link. It appears when the manager could read them from GitHub.
 - **Upstream health**: the live state of the backends of your proxy hosts.
 
 The Caddy status in the top bar of every page shows the same state. Select it to open this page.
@@ -81,10 +81,9 @@ The **Caddy binary** card shows the platform (for example `windows/amd64`) and t
 
 | Field | Description |
 |---|---|
-| Installed | The installed Caddy version, with **Update available** or **Latest**. |
+| Installed | The installed Caddy version, with **Supported**, **Update available** (it is older than the supported version) or **Untested version** (any other version). |
 | Installed on | When this Caddy program was installed. |
-| Latest release | The newest Caddy release on GitHub and when it was published. *Unknown (not checked yet or GitHub unreachable)* when the manager has no answer yet. |
-| Last checked | When the manager last asked GitHub. |
+| Supported version | The one Caddy version this version of Caddy Proxy Manager is tested with and installs. See [Why the Caddy version is fixed](#why-the-caddy-version-is-fixed). |
 | Plugins | The plugins in the installed program, or **Standard build**. |
 | Binary path | Where `caddy.exe` is installed. |
 | Previous version | The version kept for rollback, with a **Roll back** button for admins. Shown only when a previous version exists. |
@@ -92,34 +91,44 @@ The **Caddy binary** card shows the platform (for example `windows/amd64`) and t
 
 The card also shows these notices when they apply:
 
-- A notice that a new Caddy version is available, with an **Update to** button (followed by the version) for admins.
+- **Caddy … is the supported version**: the installed Caddy is older. Admins see an **Update to** button (followed by the version).
+- **Caddy … is not tested with this manager**: the installed Caddy is newer, or its version cannot be read. Admins see an **Install supported version** button.
+- **Your plugins need a Caddy you build yourself**: a plugin on the [Plugins](plugins.md) page is not in the tested build, so the manager cannot install Caddy for you. Admins see an **Upload binary…** button. See [Build Caddy with other plugins](plugins.md#build-caddy-with-other-plugins).
+- **No tested build with plugins for this manager version**: you use plugins, but this copy of the manager is not a published release and has no Caddy build with plugins. Upload one instead.
 - **No Caddy binary installed**, with an **Install Caddy** button for admins.
-- **Plugins out of sync**: the installed program does not contain exactly the plugins on the [Plugins](plugins.md) page. Select **Review** to go there and rebuild.
+- **Plugins out of sync**: the installed program does not match the plugins on the [Plugins](plugins.md) page. Select **Review** to go there and install the matching build.
 
-When Caddy is up to date, admins see a **Reinstall** button to install the latest release again.
+When the supported version is installed, admins see a **Reinstall** button (followed by the version) to install it again.
 
-## Check for a new Caddy version
+## Why the Caddy version is fixed
 
-The manager checks GitHub for new Caddy releases in the background (see [Updates](updates.md)). To check now, select **Check now** on the **Caddy binary** card. This needs the **Operator** role. A message tells you whether a newer release exists.
+Each version of Caddy Proxy Manager supports exactly one Caddy release, currently Caddy `v2.11.9`. The manager generates Caddy's configuration, and Caddy changes how it reads and applies that configuration even in small releases. Every release of the manager is therefore tested with one Caddy version, and the manager downloads only that version.
 
-A release counts as an update when its version is newer than the installed one. The manager offers every newer Caddy release. It does not hold releases back. Read the release notes on this page before you update.
+This means:
 
-> [!NOTE]
-> Each Caddy Proxy Manager release is verified against one Caddy release, currently Caddy `v2.11.9`. Newer Caddy releases are offered as updates all the same. To stay on a version, use [Install a specific version](#install-a-specific-version) and leave **Install updates automatically** off in [Updates](updates.md).
-
-The manager asks GitHub without signing in, which GitHub limits to 60 requests per hour per public IP address. If several servers share one public address and the limit is reached, set the environment variable `CM_GITHUB_TOKEN` to a GitHub token for the Caddy Proxy Manager service.
+- A new Caddy version reaches your server with a new version of Caddy Proxy Manager. The console does not offer Caddy releases on their own.
+- Security fixes in Caddy also arrive this way. When a new version of the manager brings them, the update notice says so. See [Updates](updates.md#security-fixes-in-caddy).
+- To run another Caddy version, for example in an emergency, you upload it yourself. The console then marks it as **Untested version**. See [Upload a Caddy binary](#upload-a-caddy-binary-offline).
 
 ## Update Caddy
 
-You need the **Admin** role.
+Install a newer version of Caddy Proxy Manager (see [Installation](installation.md#upgrade)). If it supports a newer Caddy than the installed one, the manager updates Caddy itself shortly after it starts, with the same checked steps as a manual install. Your sites are offline for a few seconds while the new Caddy starts.
+
+The automatic update runs once for each supported version:
+
+- It only moves forward. A Caddy that is newer than the supported version is left alone.
+- If the download fails, the manager tries again after 5 minutes, 1 hour, 6 hours and 24 hours, and after that at the next start of the manager.
+- If the new Caddy rejects your configuration or does not start, the previous one stays or is restored, an event gives the reason, and the manager does not try again by itself.
+- If you roll back or upload another Caddy afterwards, the manager keeps your choice until a later manager version supports another Caddy version.
+- If Caddy has plugins that are not in the tested build, or one is on your plugin list, the manager does not touch Caddy. It raises the event **Caddy was not updated from … to …**, and you upload a new build.
+
+To install the supported version by hand, for example after a rollback, you need the **Admin** role:
 
 1. Open **Caddy › Service & Updates**.
-2. Read the release notes of the new version.
-3. Select **Update to** (followed by the new version) on the **Caddy binary** card.
-4. Select **Update** to confirm.
+2. Read the release notes of the version.
+3. Select **Update to** or **Install supported version** (followed by the version) on the **Caddy binary** card.
+4. Confirm.
 5. Follow the progress in the job window. You can select **Hide (keeps running)** and come back later.
-
-Caddy is unavailable for a few seconds while the new program starts. If you have selected plugins on the [Plugins](plugins.md) page, the update is a custom build of the latest Caddy with those plugins.
 
 ### What happens during an install or update
 
@@ -127,8 +136,8 @@ Every install, update, upload and rollback goes through the same checked steps. 
 
 1. The new program is obtained:
    - Without plugins, the manager downloads the official release archive for Windows from GitHub, together with the release's `caddy_<version>_checksums.txt`, and checks the archive's SHA-512 checksum. If it does not match, the job stops and nothing is changed.
-   - With plugins, the manager asks the caddyserver.com build server for a custom build. The build server compiles it on demand, which can take a few minutes. It publishes no checksum, so the manager checks the program by running it instead.
-2. The manager runs the new program to read its version and modules. A custom build must contain every requested plugin.
+   - With plugins, the manager downloads the Caddy build with plugins from the GitHub release of this Caddy Proxy Manager version. Its SHA-512 checksum is built into the manager. If it does not match, the job stops and nothing is changed.
+2. The manager runs the new program to read its version and modules. The version must be the supported one, and the program must contain every plugin on your list. An uploaded program may have any version; the job log warns when it is not the supported one.
 3. The new program validates the current configuration. If it rejects the configuration, the job stops and nothing is changed.
 4. Caddy is stopped.
 5. The current program is kept as `caddy.exe.previous` for rollback, and the new program takes its place.
@@ -141,29 +150,22 @@ If Caddy was stopped before the job, it stays stopped.
 > [!IMPORTANT]
 > After a failed update is undone automatically, the failed program is discarded. There is then no previous version to roll back to until the next successful update.
 
-### Install a specific version
-
-Use this to go back to an older release or to stay on one version. You need the **Admin** role.
-
-1. On the **Caddy binary** card, open the **More binary actions** menu (the **…** button).
-2. Select **Install specific version…**.
-3. Enter the GitHub release tag of Caddy in **Version**, for example `v2.11.9`.
-4. Select **Install**.
-
-Plugins are only available for the latest version. When plugins are selected, the manager ignores the requested version and builds the latest Caddy with your plugins.
-
 ## Upload a Caddy binary (offline)
 
-Use this on servers without Internet access, or to install a custom build that you downloaded yourself. You need the **Admin** role.
+Use this on servers without Internet access, or to install a Caddy that you built with other plugins. You need the **Admin** role.
 
-1. On another computer, download one of these:
-   - the official archive `caddy_<version>_windows_amd64.zip` from https://github.com/caddyserver/caddy/releases, and the release's `caddy_<version>_checksums.txt`, or
-   - a custom `caddy.exe` with your plugins from https://caddyserver.com/download.
+1. On another computer, get one of these:
+   - without plugins: the official archive `caddy_2.11.9_windows_amd64.zip` from https://github.com/caddyserver/caddy/releases/tag/v2.11.9, and `caddy_2.11.9_checksums.txt` from the same page;
+   - with plugins: `caddy-with-plugins_2.11.9_windows_amd64.zip` from the GitHub release of your Caddy Proxy Manager version;
+   - with plugins that are not in that build: a `caddy.exe` you built yourself. See [Build Caddy with other plugins](plugins.md#build-caddy-with-other-plugins).
 2. Open **Caddy › Service & Updates** and the **More binary actions** menu (the **…** button).
 3. Select **Upload binary (offline)…**.
 4. In **Binary or release archive**, choose `caddy.exe` or the `.zip` archive.
 5. Optionally paste the file's SHA-512 value in **SHA-512 checksum**: the line for your file in `caddy_<version>_checksums.txt`, or the output of `Get-FileHash -Algorithm SHA512`.
 6. Select **Upload and install**.
+
+> [!WARNING]
+> Use the supported version shown on the **Caddy binary** card. Any other version is untested with this version of Caddy Proxy Manager: it can reject the configuration or behave differently. Install one only when you must, for example for an urgent security fix, and go back to the supported version with the next manager update.
 
 The file can be up to 200 MB. The manager recognises the file by its content, not its name:
 

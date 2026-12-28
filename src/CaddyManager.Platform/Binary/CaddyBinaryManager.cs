@@ -46,7 +46,7 @@ public sealed partial class CaddyBinaryManager(
     public const string MetadataFileName = "caddy-install.json";
     /// <summary>Metadata of caddy(.exe).previous (moved there together with the binary on every swap).</summary>
     public const string PreviousMetadataFileName = "caddy-install.previous.json";
-    public const string GitHubLatestUrl = "https://api.github.com/repos/caddyserver/caddy/releases/latest";
+    public const string GitHubPinnedUrl = "https://api.github.com/repos/caddyserver/caddy/releases/tags/" + CaddyVersion.Tested;
     public const string PackagesUrl = "https://caddyserver.com/api/packages";
 
     private static readonly TimeSpan LatestCacheTtl = TimeSpan.FromHours(1);
@@ -59,10 +59,9 @@ public sealed partial class CaddyBinaryManager(
     private (DateTime WriteTime, long Size)? _installedKey;
     private InstalledBinary? _installed;
 
-    private readonly SemaphoreSlim _latestGate = new(1, 1);
-    private ReleaseInfo? _latest;
-    private DateTime _latestFetchedAt;
-    private DateTime _latestFailedAt;
+    private readonly SemaphoreSlim _pinnedGate = new(1, 1);
+    private ReleaseInfo? _pinned;
+    private DateTime _pinnedFailedAt;
     private DateTime? _rateLimitResetAt;
 
     private readonly SemaphoreSlim _catalogGate = new(1, 1);
@@ -262,58 +261,43 @@ public sealed partial class CaddyBinaryManager(
         _previousKey = null;
     }
 
-    // ------------------------------------------------------------------ latest release
+    // ------------------------------------------------------------------ supported release
 
-    public async Task<ReleaseInfo?> GetLatestAsync(bool force = false, CancellationToken ct = default)
+    /// <summary>
+    /// The one Caddy release this version of the manager installs (<see cref="CaddyVersion.Tested"/>), with its notes from
+    /// GitHub when they can be read. Never fails: without GitHub it is the version and the link only.
+    /// </summary>
+    public async Task<ReleaseInfo> GetPinnedReleaseAsync(CancellationToken ct = default)
     {
-        if (!force && _latest is not null && DateTime.UtcNow - _latestFetchedAt < LatestCacheTtl) return _latest;
-        await _latestGate.WaitAsync(ct);
+        if (_pinned is not null) return _pinned;
+        await _pinnedGate.WaitAsync(ct);
         try
         {
-            if (!force)
-            {
-                if (_latest is not null && DateTime.UtcNow - _latestFetchedAt < LatestCacheTtl) return _latest;
-                // Do not hammer GitHub after a failure / while rate limited.
-                if (DateTime.UtcNow - _latestFailedAt < LatestFailureBackoff || _rateLimitResetAt > DateTime.UtcNow)
-                    return _latest ?? FromSettings();
-            }
+            if (_pinned is not null) return _pinned;
+            // Do not hammer GitHub after a failure / while rate limited.
+            if (DateTime.UtcNow - _pinnedFailedAt < LatestFailureBackoff || _rateLimitResetAt > DateTime.UtcNow) return PinnedWithoutNotes;
             try
             {
-                var latest = await FetchGitHubReleaseAsync(GitHubLatestUrl, "the latest Caddy release", "caddyserver/caddy", ct);
-                _latest = latest;
-                _latestFetchedAt = DateTime.UtcNow;
-                _rateLimitResetAt = null;
-                var s = store.GetSettings<BinarySettings>();
-                s.LastCheckedAt = DateTime.UtcNow;
-                s.LatestKnownVersion = latest.Version;
-                store.SaveSettings(s);
-                return latest;
+                return _pinned = await FetchGitHubReleaseAsync(GitHubPinnedUrl, $"Caddy release {CaddyVersion.Tested}", "caddyserver/caddy", ct);
             }
-            catch (Exception ex) when (!force && !ct.IsCancellationRequested)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                _latestFailedAt = DateTime.UtcNow;
-                logger.LogWarning("Checking GitHub for the latest Caddy release failed: {Error}", ex.Message);
-                return _latest ?? FromSettings();
-            }
-            catch (Exception) when (force && !ct.IsCancellationRequested)
-            {
-                _latestFailedAt = DateTime.UtcNow;
-                throw;
+                _pinnedFailedAt = DateTime.UtcNow;
+                logger.LogWarning("Reading the notes of Caddy {Version} from GitHub failed: {Error}", CaddyVersion.Tested, ex.Message);
+                return PinnedWithoutNotes;
             }
         }
         finally
         {
-            _latestGate.Release();
+            _pinnedGate.Release();
         }
     }
 
-    private ReleaseInfo? FromSettings()
+    private static ReleaseInfo PinnedWithoutNotes { get; } = new()
     {
-        var known = store.GetSettings<BinarySettings>().LatestKnownVersion;
-        return string.IsNullOrEmpty(known)
-            ? null
-            : new ReleaseInfo { Version = known, Url = $"https://github.com/caddyserver/caddy/releases/tag/{known}" };
-    }
+        Version = CaddyVersion.Tested,
+        Url = $"https://github.com/caddyserver/caddy/releases/tag/{CaddyVersion.Tested}",
+    };
 
     /// <summary>
     /// GitHub media type for every release request: the standard JSON plus body_html (GitHub's own rendering of the notes)
@@ -321,7 +305,7 @@ public sealed partial class CaddyBinaryManager(
     /// </summary>
     public const string GitHubReleaseMediaType = "application/vnd.github.full+json";
 
-    /// <summary>GET api.github.com/repos/{owner}/{repo}/releases/latest with rate-limit handling.</summary>
+    /// <summary>GET api.github.com/repos/{owner}/{repo}/releases/... with rate-limit handling.</summary>
     private Task<ReleaseInfo> FetchGitHubReleaseAsync(string url, string what, string repo, CancellationToken ct) =>
         FetchGitHubAsync(url, what, repo, body => CaddyOutputParser.ParseGitHubRelease(body), ct);
 
@@ -567,6 +551,8 @@ public sealed partial class CaddyBinaryManager(
             UpdateAvailable = newer.Count > 0,
             Latest = releases.FirstOrDefault(),
             NewerReleases = newer,
+            CaddyVersion = newer.Select(r => CaddyOutputParser.CaddyOfManagerRelease(r.Notes)?.Version).FirstOrDefault(v => v is not null),
+            CaddySecurityFixes = newer.Any(r => CaddyOutputParser.CaddyOfManagerRelease(r.Notes) is { SecurityFixes: true }),
             CheckedAt = cache.CheckedAt,
             Error = cache.Error,
         };
@@ -586,20 +572,25 @@ public sealed partial class CaddyBinaryManager(
         {
             logger.LogWarning("Could not inspect the installed Caddy binary: {Error}", ex.Message);
         }
-        var latest = await GetLatestAsync(false, ct);
+        var pinned = await GetPinnedReleaseAsync(ct);
         var previousVersion = await GetPreviousVersionAsync(ct);
         var managerLatest = await GetManagerLatestAsync(false, ct);
-        settings = store.GetSettings<BinarySettings>(); // LastCheckedAt may have been updated
         var desired = settings.Plugins.Select(CaddyOutputParser.PackageWithoutVersion)
             .Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var installedPlugins = new HashSet<string>(installed?.Plugins ?? [], StringComparer.OrdinalIgnoreCase);
+        // The published build always carries all of its plugins, so only missing ones count, plus plugins nobody asked for.
         var outOfSync = installed is not null &&
-                        !new HashSet<string>(installed.Plugins, StringComparer.OrdinalIgnoreCase).SetEquals(desired);
+                        (desired.Any(p => !installedPlugins.Contains(p))
+                         || (desired.Count == 0 ? installedPlugins.Count > 0 : CaddyPluginBuild.NotIncluded(installedPlugins).Except(desired, StringComparer.OrdinalIgnoreCase).Any()));
         return new BinaryOverview
         {
             Installed = installed,
-            Latest = latest,
-            UpdateAvailable = installed is not null && latest is not null && CaddyVersion.IsNewer(latest.Version, installed.Version),
-            LastCheckedAt = settings.LastCheckedAt,
+            Pinned = pinned,
+            UpdateAvailable = installed is not null && CaddyVersion.IsNewer(CaddyVersion.Tested, installed.Version),
+            VersionMismatch = installed is not null && CaddyVersion.Compare(CaddyVersion.Tested, installed.Version) != 0,
+            BundledPlugins = CaddyPluginBuild.Packages.ToList(),
+            PluginsNeedingUpload = CaddyPluginBuild.NotIncluded(desired),
+            PluginBuildAvailable = PluginBuild?.AssetFor(CaddyPlatform.Current) is not null,
             DesiredPlugins = settings.Plugins.ToList(),
             PluginsOutOfSync = outOfSync,
             Platform = CaddyPlatform.Current.ToString(),
@@ -719,26 +710,82 @@ public sealed partial class CaddyBinaryManager(
     public JobInfo StartInstallOrUpdate(string? version = null) =>
         StartInstall(version, pluginsOverride: null, "requested");
 
+    /// <summary>The published build with plugins (null in development builds). Settable for tests.</summary>
+    internal CaddyPluginBuild? PluginBuild { get; set; } = CaddyPluginBuild.Embedded;
+
     /// <summary>
-    /// Starts the install job. <paramref name="pluginsOverride"/> = [] forces a vanilla build (used by the bootstrapper).
-    /// Throws InvalidOperationException when a job is already running and ArgumentException for a malformed version.
+    /// Starts the install job for <see cref="CaddyVersion.Tested"/>, the only version the manager downloads.
+    /// <paramref name="pluginsOverride"/> = [] forces the official release (used by the bootstrapper);
+    /// <paramref name="onDownloaded"/> runs once the new binary has been downloaded and verified.
+    /// Throws ArgumentException for another <paramref name="version"/> and InvalidOperationException when a job is already
+    /// running or a plugin is not in the published build.
     /// </summary>
-    public JobInfo StartInstall(string? version, IReadOnlyList<string>? pluginsOverride, string reason)
+    public JobInfo StartInstall(string? version, IReadOnlyList<string>? pluginsOverride, string reason, Action? onDownloaded = null)
     {
-        CaddyVersion? requested = null;
-        if (!string.IsNullOrWhiteSpace(version))
-        {
-            if (!CaddyVersion.TryParse(version, out requested))
-                throw new ArgumentException($"'{version}' is not a valid Caddy version (expected e.g. v2.11.4).", nameof(version));
-        }
+        if (!string.IsNullOrWhiteSpace(version) && (!CaddyVersion.TryParse(version, out _) || CaddyVersion.Compare(version, CaddyVersion.Tested) != 0))
+            throw new ArgumentException(
+                $"This version of {AppPaths.ProductName} installs Caddy {CaddyVersion.Tested} only, the release it is tested with. " +
+                $"A newer {AppPaths.ProductName} brings the next Caddy; another version can only be installed with Upload.", nameof(version));
         var plugins = (pluginsOverride ?? store.GetSettings<BinarySettings>().Plugins)
             .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var title = plugins.Count > 0
-            ? $"Build Caddy with {plugins.Count} plugin(s)"
-            : requested is not null ? $"Install Caddy {requested}" : "Install latest Caddy";
+        if (plugins.Count > 0) RequirePluginBuild(plugins);
+        var title = $"Install Caddy {CaddyVersion.Tested}" + (plugins.Count > 0 ? " with plugins" : "");
         // The bootstrapper registers the service and applies the configuration itself once its install job is done.
         var postInstall = reason != "bootstrap";
-        return StartJob(title, reason, (log, _) => InstallAsync(requested, plugins, log, postInstall));
+        return StartJob(title, reason, (log, _) => InstallAsync(plugins, log, postInstall, onDownloaded));
+    }
+
+    private CaddyPluginBuildAsset RequirePluginBuild(IReadOnlyList<string> plugins)
+    {
+        var outside = CaddyPluginBuild.NotIncluded(plugins);
+        if (outside.Count > 0)
+            throw new InvalidOperationException(
+                $"{string.Join(", ", outside)} {(outside.Count == 1 ? "is" : "are")} not in the Caddy build published with {AppPaths.ProductName}. " +
+                $"Build Caddy {CaddyVersion.Tested} with {(outside.Count == 1 ? "this plugin" : "these plugins")} yourself (xcaddy) and install it with Upload.");
+        return PluginBuild?.AssetFor(CaddyPlatform.Current)
+               ?? throw new InvalidOperationException(
+                   $"This build of {AppPaths.ProductName} ({ManagerVersion}) has no published Caddy with plugins for {CaddyPlatform.Current}. " +
+                   $"Use a released version, or build Caddy {CaddyVersion.Tested} with the plugins yourself (xcaddy) and install it with Upload.");
+    }
+
+    // ------------------------------------------------------------------ following the pinned version
+
+    private string PinStateFile => Path.Combine(paths.CaddyBinDir, "pinned-version.json");
+
+    private sealed record PinState(string? SettledVersion);
+
+    /// <summary>
+    /// True once Caddy was brought to <see cref="CaddyVersion.Tested"/>, or an administrator chose another binary
+    /// (upload, rollback) while this pin was in force: the manager then leaves Caddy alone until its pin changes.
+    /// </summary>
+    internal bool PinSettled
+    {
+        get
+        {
+            try
+            {
+                return File.Exists(PinStateFile)
+                       && JsonSerializer.Deserialize<PinState>(File.ReadAllText(PinStateFile), JsonDefaults.Storage)?.SettledVersion == CaddyVersion.Tested;
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("Could not read {File}: {Error}", PinStateFile, ex.Message);
+                return false;
+            }
+        }
+    }
+
+    internal void SettlePin()
+    {
+        try
+        {
+            Directory.CreateDirectory(paths.CaddyBinDir);
+            File.WriteAllText(PinStateFile, JsonSerializer.Serialize(new PinState(CaddyVersion.Tested), JsonDefaults.Storage));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Could not write {File}: {Error}", PinStateFile, ex.Message);
+        }
     }
 
     /// <summary>
@@ -814,9 +861,13 @@ public sealed partial class CaddyBinaryManager(
         public string? Origin { get; init; }
     }
 
-    internal Task InstallAsync(CaddyVersion? requested, IReadOnlyList<string> plugins, Action<string> log, bool postInstall = true) =>
-        RunPipelineAsync(InstallMode.Download, log, postInstall, ownedUpload: null,
-            (stagingDir, ct) => DownloadAsync(requested, plugins, stagingDir, log, ct));
+    internal Task InstallAsync(IReadOnlyList<string> plugins, Action<string> log, bool postInstall = true, Action? onDownloaded = null) =>
+        RunPipelineAsync(InstallMode.Download, log, postInstall, ownedUpload: null, async (stagingDir, ct) =>
+        {
+            var staged = await DownloadAsync(plugins, stagingDir, log, ct);
+            onDownloaded?.Invoke();
+            return staged;
+        });
 
     internal Task InstallFromFileAsync(string upload, string? expectedSha512, string displayName, Action<string> log) =>
         RunPipelineAsync(InstallMode.Upload, log, postInstall: true, ownedUpload: upload,
@@ -826,51 +877,46 @@ public sealed partial class CaddyBinaryManager(
         RunPipelineAsync(InstallMode.Rollback, log, postInstall: true, ownedUpload: null,
             (stagingDir, ct) => StagePreviousAsync(stagingDir, log, ct));
 
-    private async Task<StagedBinary> DownloadAsync(CaddyVersion? requested, IReadOnlyList<string> plugins, string stagingDir,
-        Action<string> log, CancellationToken ct)
+    private async Task<StagedBinary> DownloadAsync(IReadOnlyList<string> plugins, string stagingDir, Action<string> log, CancellationToken ct)
     {
         var platform = CaddyPlatform.Current;
         var staged = Path.Combine(stagingDir, CaddyPlatform.BinaryName);
+        var version = CaddyVersion.Parse(CaddyVersion.Tested);
+        string asset, url, expectedSha, source;
         if (plugins.Count == 0)
         {
-            var version = requested;
-            if (version is null)
-            {
-                log("Looking up the latest Caddy release on GitHub");
-                var latest = await GetLatestAsync(force: true, ct)
-                             ?? throw new InvalidOperationException("GitHub did not return a latest Caddy release.");
-                version = CaddyVersion.Parse(latest.Version);
-            }
-            var asset = platform.ReleaseAssetName(version);
+            asset = platform.ReleaseAssetName(version);
+            url = CaddyPlatform.ReleaseDownloadUrl(version, asset);
+            source = "github-release";
             log($"Installing Caddy {version} for {platform} from the official GitHub release ({asset})");
 
             var checksumsUrl = CaddyPlatform.ReleaseDownloadUrl(version, CaddyPlatform.ChecksumsAssetName(version));
             log("Downloading " + checksumsUrl);
             var checksumsText = await GetStringAsync(checksumsUrl, $"Caddy release {version} (checksums file)", ct);
             var sums = CaddyOutputParser.ParseChecksums(checksumsText);
-            if (!sums.TryGetValue(asset, out var expectedSha))
+            if (!sums.TryGetValue(asset, out expectedSha!))
                 throw new InvalidOperationException($"Caddy release {version} has no build for {platform} ({asset} is not listed in the checksums file).");
-
-            var url = CaddyPlatform.ReleaseDownloadUrl(version, asset);
-            var archive = Path.Combine(stagingDir, asset);
-            await DownloadFileAsync(url, archive, log, TimeSpan.FromMinutes(15), ct);
-            var sha = await Sha512Async(archive, ct);
-            if (!string.Equals(sha, expectedSha, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"SHA-512 checksum mismatch for {asset} (expected {expectedSha[..16]}…, got {sha[..16]}…). The download was corrupted or tampered with; nothing was changed.");
-            log("SHA-512 checksum verified");
-            ExtractBinary(archive, platform, staged);
-            return new StagedBinary { Path = staged, Source = "github-release", Url = url, Sha512 = sha, ExpectedVersion = version.ToString() };
+        }
+        else
+        {
+            var build = RequirePluginBuild(plugins);
+            (asset, expectedSha) = build;
+            url = PluginBuild!.DownloadUrl(build);
+            source = "plugin-build";
+            log($"Installing Caddy {version} with plugins for {platform}, published with {AppPaths.ProductName} ({asset})");
+            log($"Selected plugins: {string.Join(", ", plugins)}");
         }
 
-        if (requested is not null)
-            log($"Note: builds with plugins always use the latest Caddy release; the requested version {requested} is ignored.");
-        var buildUrl = platform.BuildServerUrl(plugins);
-        log($"Requesting a custom build for {platform} with: {string.Join(", ", plugins)}");
-        log("The caddyserver.com build server compiles the binary on demand; this can take a few minutes.");
-        await DownloadFileAsync(buildUrl, staged, log, TimeSpan.FromMinutes(20), ct);
+        var archive = Path.Combine(stagingDir, asset);
+        await DownloadFileAsync(url, archive, log, TimeSpan.FromMinutes(15), ct);
+        var sha = await Sha512Async(archive, ct);
+        if (!string.Equals(sha, expectedSha, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"SHA-512 checksum mismatch for {asset} (expected {expectedSha[..16]}…, got {sha[..16]}…). The download was corrupted or tampered with; nothing was changed.");
+        log("SHA-512 checksum verified");
+        ExtractBinary(archive, platform, staged);
         return new StagedBinary
         {
-            Path = staged, Source = "caddyserver-build", Url = buildUrl, Sha512 = await Sha512Async(staged, ct), RequiredPlugins = plugins,
+            Path = staged, Source = source, Url = url, Sha512 = sha, ExpectedVersion = version.ToString(), RequiredPlugins = plugins,
         };
     }
 
@@ -1016,8 +1062,10 @@ public sealed partial class CaddyBinaryManager(
             {
                 try { oldVersion = (await GetInstalledAsync(ct))?.Version; }
                 catch (Exception ex) when (ex is not OperationCanceledException) { log($"Warning: could not read the current version: {ex.Message}"); }
-                if (oldVersion is not null && mode == InstallMode.Upload && CaddyVersion.Compare(stagedVersion, oldVersion) < 0)
+                if (oldVersion is not null && mode != InstallMode.Rollback && CaddyVersion.Compare(stagedVersion, oldVersion) < 0)
                     log($"Note: this downgrades Caddy from {oldVersion} to {stagedVersion}.");
+                if (mode != InstallMode.Download && CaddyVersion.Compare(stagedVersion, CaddyVersion.Tested) != 0)
+                    log($"Warning: {AppPaths.ProductName} {ManagerVersion} is tested with Caddy {CaddyVersion.Tested} only; {stagedVersion} may not work with every setting.");
                 if (host is not null)
                 {
                     var st = await host.GetStatusAsync(ct);
@@ -1082,6 +1130,7 @@ public sealed partial class CaddyBinaryManager(
                 log("Caddy was not running before, so it was left stopped.");
             }
 
+            SettlePin(); // the version now in place is the pinned one, or an administrator's deliberate choice
             if (postInstall) await PostInstallAsync(log, ct);
 
             var origin = staged.Origin is null ? null : $" ({staged.Origin})";

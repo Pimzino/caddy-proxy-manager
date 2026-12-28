@@ -101,7 +101,7 @@ The **Dashboard** is the start page. See [Dashboard](dashboard.md).
 From left to right:
 
 - **Breadcrumb**: the group and page you are on.
-- **Update available**: shown to every signed-in user when a newer Caddy Proxy Manager release exists. Select it to see what changed and to download the installer. See [Updates](updates.md).
+- **Update available**: shown to every signed-in user when a newer Caddy Proxy Manager release exists. It reads **Security update** when that release brings security fixes in Caddy. Select it to see what changed and to download the installer. See [Updates](updates.md).
 - **Caddy status**: the state of Caddy, for example **Running** or **Stopped**. Select it to open **Caddy › Service & Updates**. See [Caddy service](caddy-service.md).
 - **Help** (question-mark icon): opens the documentation page for the screen you are on, in a new tab.
 - **User menu**: choose **System theme**, **Light theme** or **Dark theme**, **Change password**, or **Sign out**.
