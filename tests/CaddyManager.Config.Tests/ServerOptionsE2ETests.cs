@@ -208,9 +208,14 @@ public sealed class ServerOptionsE2ETests
     private static List<JsonObject> AccessLines(LiveCaddy c)
     {
         var file = Path.Combine(c.S.Paths.AccessLogDir, "log.local.log");
-        if (!File.Exists(file)) return [];
+        return !File.Exists(file) ? [] : ReadShared(file).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+    }
+
+    /// <summary>Caddy keeps its logs open: Windows only lets others read them with write sharing.</summary>
+    private static string ReadShared(string file)
+    {
         using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return new StreamReader(fs).ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+        return new StreamReader(fs).ReadToEnd();
     }
 
     /// <summary>
@@ -257,7 +262,7 @@ public sealed class ServerOptionsE2ETests
         }
         Assert.Equal("hq", forwarded["site"]!.GetValue<string>()); // (4)
         Assert.DoesNotContain(logs.Lines, l => l.ToJsonString().Contains("/quiet")); // (5)
-        Assert.Contains("127.0.0.1", File.ReadAllText(c.S.Paths.StatsLogFile)); // (2)
+        Assert.Contains("127.0.0.1", ReadShared(c.S.Paths.StatsLogFile)); // (2)
         await Wait.Until(() => { c.HttpAsync("quiet.local", "/").Wait(); return Task.FromResult(logs.Lines.Any(l => l["request"] is null && l["site"]!.GetValue<string>() == "hq")); }, TimeSpan.FromSeconds(10), c.ProcessLog); // process log
 
         var padding = new string('a', 12000);
