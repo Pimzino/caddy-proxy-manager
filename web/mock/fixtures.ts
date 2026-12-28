@@ -129,6 +129,20 @@ function host(kind: SiteHostFields['kind'], patch: Partial<SiteHost>, ageDays = 
   return { ...baseHost(kind), id: newId(), createdAt: iso(ageDays * DAY), updatedAt: iso((ageDays / 3) * DAY), ...patch } as SiteHost;
 }
 
+/** The Caddy release the mocked manager supports. */
+export const PINNED_CADDY = 'v2.11.9';
+
+/** Plugins in the tested Caddy build with plugins (18 of the 23 DNS providers of the ACME settings: five have no license; streams, NTLM, Redis storage). */
+export const BUNDLED_PLUGINS = [
+  ...[
+    'acmedns', 'alidns', 'azure', 'bunny', 'cloudflare', 'desec', 'dnsimple', 'gandi', 'godaddy', 'googleclouddns',
+    'ionos', 'linode', 'netlify', 'ovh', 'porkbun', 'powerdns', 'rfc2136', 'route53',
+  ].map((p) => `github.com/caddy-dns/${p}`),
+  'github.com/caddyserver/ntlm-transport',
+  'github.com/mholt/caddy-l4',
+  'github.com/pberkel/caddy-storage-redis',
+];
+
 const RELEASE_NOTES = `## Highlights
 
 This patch release fixes several bugs and hardens the reverse proxy.
@@ -208,7 +222,7 @@ function readinessChecks(): ReadinessCheck[] {
     { id: 'system.disk', category: 'System', title: 'Free disk space', status: 'pass', summary: '84.2 GB free on C: (data folder).', fixable: false },
     { id: 'system.clock', category: 'System', title: 'Clock accuracy', status: 'pass', summary: 'Clock differs from acme-v02.api.letsencrypt.org by 0.4 s.', fixable: false },
     { id: 'system.reboot', category: 'System', title: 'Pending reboot', status: 'info', summary: 'A reboot is pending (Windows Update).', details: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired exists.', remediation: 'Schedule a reboot during the next maintenance window.', fixable: false },
-    { id: 'caddy.binary', category: 'Caddy', title: 'Caddy binary', status: 'pass', summary: 'v2.11.3 installed at C:\\ProgramData\\CaddyProxyManager\\caddy\\bin\\caddy.exe', fixable: false },
+    { id: 'caddy.binary', category: 'Caddy', title: 'Caddy binary', status: 'pass', summary: 'v2.11.8 installed at C:\\ProgramData\\CaddyProxyManager\\caddy\\bin\\caddy.exe', fixable: false },
     { id: 'caddy.service', category: 'Caddy', title: 'Caddy service', status: 'pass', summary: 'Service “Caddy” installed, automatic start, restarts on failure.', fixable: false },
     { id: 'caddy.running', category: 'Caddy', title: 'Caddy running', status: 'pass', summary: 'Running (PID 4412).', fixable: false },
     { id: 'caddy.admin', category: 'Caddy', title: 'Admin API exposure', status: 'pass', summary: 'Admin API listens on 127.0.0.1:2019 only.', fixable: false },
@@ -564,7 +578,7 @@ export function createState(): MockState {
   ev(25 * MIN, 'warning', 'certificate', 'Certificate for grafana.example.com expires in 12 days', 'Issuer: Let’s Encrypt E6\nRenewal attempts are failing: the DNS record points to 198.51.100.77.', 'cert-expiry:acme/grafana.example.com');
   ev(3 * HOUR, 'recovered', 'upstream', 'Upstream 10.0.10.32:3000 is healthy again', undefined, 'upstream:10.0.10.32:3000');
   ev(3 * HOUR + 12 * MIN, 'warning', 'upstream', 'Upstream 10.0.10.32:3000 failed health checks', 'GET http://10.0.10.32:3000/api/health → connection refused (3 consecutive failures)', 'upstream:10.0.10.32:3000');
-  ev(9 * HOUR, 'info', 'update', 'Caddy v2.11.4 is available (installed v2.11.3)', 'https://github.com/caddyserver/caddy/releases/tag/v2.11.4', 'update-available:v2.11.4');
+  ev(9 * HOUR, 'info', 'update', 'Caddy Proxy Manager 1.1.0 is available (installed: 1.0.1)', 'Release notes and downloads: https://github.com/Pimzino/caddy-proxy-manager/releases/tag/v1.1.0', 'manager-update-available:1.1.0');
   ev(22 * HOUR, 'error', 'config', 'Caddy rejected the configuration for wiki.corp.example.com', reasons[2][3], 'config-failure', true);
   ev(26 * HOUR, 'warning', 'readiness', 'Readiness: inbound TCP 81 (management UI) is not allowed', 'No firewall rule allows TCP 81.', 'readiness:firewall.ui');
   ev(2 * DAY, 'recovered', 'caddy', 'Caddy is running again', 'Restarted automatically by the monitor (attempt 1 of 3).', 'caddy-down');
@@ -646,9 +660,7 @@ export function createState(): MockState {
       plugins: ['github.com/caddy-dns/cloudflare'],
       autoCheckUpdates: true,
       checkIntervalHours: 12,
-      autoInstallUpdates: false,
       lastCheckedAt: iso(47 * MIN),
-      latestKnownVersion: 'v2.11.4',
       proxyCaddyTraffic: false,
       noProxy: 'localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.local',
       checkManagerUpdates: true,
@@ -723,7 +735,7 @@ export function createState(): MockState {
       serviceInstalled: true,
       state: 'running',
       processId: 4412,
-      version: 'v2.11.3',
+      version: 'v2.11.8',
       adminReachable: true,
       startedAt: iso(2 * DAY - 5 * MIN),
       binaryPath: 'C:\\ProgramData\\CaddyProxyManager\\caddy\\bin\\caddy.exe',
@@ -733,20 +745,23 @@ export function createState(): MockState {
     },
     binary: {
       installed: {
-        version: 'v2.11.3',
+        version: 'v2.11.8',
         path: 'C:\\ProgramData\\CaddyProxyManager\\caddy\\bin\\caddy.exe',
         installedAt: iso(34 * DAY),
         plugins: ['github.com/caddy-dns/cloudflare'],
         modules: [...BASE_MODULES, 'dns.providers.cloudflare'],
       },
-      latest: { version: 'v2.11.4', publishedAt: iso(3 * DAY), url: 'https://github.com/caddyserver/caddy/releases/tag/v2.11.4', notes: RELEASE_NOTES },
+      pinned: { version: PINNED_CADDY, publishedAt: iso(3 * DAY), url: 'https://github.com/caddyserver/caddy/releases/tag/v2.11.9', notes: RELEASE_NOTES },
       updateAvailable: true,
-      lastCheckedAt: iso(47 * MIN),
+      versionMismatch: true,
       desiredPlugins: ['github.com/caddy-dns/cloudflare'],
       pluginsOutOfSync: false,
+      bundledPlugins: BUNDLED_PLUGINS,
+      pluginsNeedingUpload: [],
+      pluginBuildAvailable: true,
       platform: 'windows/amd64',
       canRollback: true,
-      previousVersion: 'v2.11.2',
+      previousVersion: 'v2.11.7',
       managerVersion: '1.0.0',
       managerLatestVersion: '1.1.0',
       managerLatestUrl: 'https://github.com/contoso/caddy-proxy-manager/releases/tag/v1.1.0',
@@ -815,7 +830,7 @@ export function managerLog(count: number): string[] {
     '[INF] CaddyManager.Ops.MonitorService: Monitor tick: caddy running, 5 upstreams healthy',
     '[INF] CaddyManager.Config.CaddyConfigService: Applied configuration (reason: Host updated: api.example.com) revision 1f3a',
     '[WRN] CaddyManager.Ops.MonitorService: Certificate acme/grafana.example.com expires in 12 days',
-    '[INF] CaddyManager.Platform.UpdateChecker: Latest Caddy release v2.11.4 (installed v2.11.3)',
+    '[INF] CaddyManager.Platform.UpdateChecker: Caddy Proxy Manager 1.1.0 is available (installed: 1.0.1)',
     '[INF] CaddyManager.Ops.Auth: User admin@example.com signed in from 10.0.5.23',
     '[ERR] CaddyManager.Ops.Notifier: Webhook delivery failed: 404 Not Found',
     '[DBG] CaddyManager.Config.CaddyAdminClient: GET http://127.0.0.1:2019/reverse_proxy/upstreams 200 (3 ms)',
@@ -830,10 +845,11 @@ export function managerLog(count: number): string[] {
 
 export const JOB_STEPS = (version: string, plugins: string[]) => [
   plugins.length
-    ? `Requesting custom build from caddyserver.com with ${plugins.length} plugin(s): ${plugins.join(', ')}`
+    ? `Downloading the tested build with plugins: https://github.com/Pimzino/caddy-proxy-manager/releases/download/v1.0.1/caddy-with-plugins_${version.slice(1)}_windows_amd64.zip`
     : `Downloading https://github.com/caddyserver/caddy/releases/download/${version}/caddy_${version.slice(1)}_windows_amd64.zip`,
-  plugins.length ? 'Downloaded 48.7 MB (custom build — no checksum published, verifying by running it)' : 'Downloaded 16.2 MB',
-  plugins.length ? 'caddy list-modules --packages: all requested packages present' : 'SHA-512 checksum verified against caddy_checksums.txt',
+  plugins.length ? 'Downloaded 48.7 MB' : 'Downloaded 16.2 MB',
+  'SHA-512 checksum verified',
+  ...(plugins.length ? [`The new binary contains ${plugins.join(', ')}`] : []),
   `staging\\caddy.exe version → ${version} h1:mock`,
   'staging\\caddy.exe validate --config caddy.json → Valid configuration',
   'Stopping service Caddy…',

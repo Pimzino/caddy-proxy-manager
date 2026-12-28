@@ -84,7 +84,7 @@ that use DNS-01, the HTTP-01 and TLS-ALPN-01 challenges are not used.
 1. Open **Settings › Caddy** and scroll to **ACME challenge**.
 2. In **DNS provider**, search for and select your provider. The list shows **Installed** or **Not installed** for each
    provider's Caddy plugin.
-3. If the provider shows **Not installed**, select **Add plugin and rebuild Caddy** and confirm with **Add & rebuild**
+3. If the provider shows **Not installed**, select **Add plugin and install** and confirm with **Add & install**
    (see [Missing plugin](#missing-plugin)).
 4. Fill in the provider's fields. Required fields are marked.
 5. Optionally set **Default challenge** to **DNS-01** to use DNS for every ACME host.
@@ -96,13 +96,15 @@ the credentials it needs.
 ### Missing plugin
 
 DNS providers are Caddy plugins from `github.com/caddy-dns`, and they must be built into Caddy. When the selected
-provider is not in the installed Caddy, the panel says so. Until Caddy is rebuilt with it, certificates that use DNS-01
+provider is not in the installed Caddy, the panel says so. Until it is installed, certificates that use DNS-01
 cannot be obtained, and the manager refuses to save settings or hosts that would use the provider.
 
-As an Admin, select **Add plugin and rebuild Caddy** (or **Rebuild Caddy** when the plugin is already in the desired
-plugin list). The manager downloads a custom Caddy build with the plugin from caddyserver.com, validates it against the
-current configuration and swaps it in. Caddy restarts briefly, and the previous binary is restored if the new one fails.
-Unsaved changes on the settings page are kept, so save them after the build. See [Plugins](plugins.md).
+As an Admin, select **Add plugin and install** (or **Install Caddy with this plugin** when the plugin is already in the
+desired plugin list). The manager downloads its tested Caddy build, which contains every provider listed below
+except DigitalOcean, DuckDNS, Namecheap, NameSilo and Vultr (for these, see
+[DNS providers that are not in the tested build](plugins.md#dns-providers-that-are-not-in-the-tested-build)), validates
+it against the current configuration and swaps it in. Caddy restarts briefly, and the previous binary is restored if the new one fails.
+Unsaved changes on the settings page are kept, so save them after the install. See [Plugins](plugins.md).
 
 On a server managed by a cluster primary, plugins are managed on the primary and installed after the next sync.
 

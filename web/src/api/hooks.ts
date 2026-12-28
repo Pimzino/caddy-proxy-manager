@@ -517,18 +517,10 @@ export function useBinaryOverview() {
   });
 }
 
-export function useCheckForUpdates() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.post<BinaryOverview>('/api/caddy/binary/check'),
-    onSuccess: (o) => qc.setQueryData(qk.binary, o),
-    onSettled: () => void qc.invalidateQueries({ queryKey: qk.dashboard }),
-  });
-}
-
+/** Installs the Caddy version this manager supports, with the desired plugins → job. */
 export function useInstallBinary() {
   return useMutation({
-    mutationFn: (version?: string) => api.post<JobInfo>('/api/caddy/binary/install', version ? { version } : {}),
+    mutationFn: () => api.post<JobInfo>('/api/caddy/binary/install', {}),
   });
 }
 
@@ -969,8 +961,7 @@ export function useServerCaddyRestart() {
 
 export function useServerCaddyUpdate() {
   return useMutation({
-    mutationFn: ({ id, version }: { id: string; version?: string }) =>
-      api.post<JobInfo>(`/api/servers/${encodeURIComponent(id)}/caddy/update`, version ? { version } : {}),
+    mutationFn: ({ id }: { id: string }) => api.post<JobInfo>(`/api/servers/${encodeURIComponent(id)}/caddy/update`, {}),
   });
 }
 

@@ -360,7 +360,6 @@ public sealed class FakeCaddyHost : ICaddyHost
 public sealed class FakeBinaryManager(InstalledBinary? installed) : ICaddyBinaryManager
 {
     public Task<InstalledBinary?> GetInstalledAsync(CancellationToken ct = default) => Task.FromResult(installed);
-    public Task<ReleaseInfo?> GetLatestAsync(bool force = false, CancellationToken ct = default) => Task.FromResult<ReleaseInfo?>(null);
     public Task<BinaryOverview> GetOverviewAsync(CancellationToken ct = default) => Task.FromResult(new BinaryOverview { Installed = installed });
     public JobInfo StartInstallOrUpdate(string? version = null) => throw new NotSupportedException();
     public Task<(int ExitCode, string Output)> RunCaddyAsync(IEnumerable<string> args, string? stdin = null, CancellationToken ct = default) =>

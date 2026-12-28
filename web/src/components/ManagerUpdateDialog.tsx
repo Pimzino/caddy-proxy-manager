@@ -41,7 +41,8 @@ export function managerAssets(release: ReleaseInfo | undefined): { msi?: Release
   const assets = (release?.assets ?? []).filter((a) => safeHttpUrl(a.downloadUrl));
   return {
     msi: assets.find((a) => /\.msi$/i.test(a.name)),
-    zip: assets.find((a) => /\.zip$/i.test(a.name)),
+    // The release also carries Caddy itself (caddy-with-plugins_….zip), which is not the manager.
+    zip: assets.find((a) => /\.zip$/i.test(a.name) && !/^caddy-with-plugins/i.test(a.name)),
   };
 }
 
@@ -145,6 +146,27 @@ function Body({ info, onClose }: { info: ManagerUpdateInfo; onClose: () => void 
         )}
       </div>
 
+      {info.caddySecurityFixes ? (
+        <Callout tone="warning" title="Includes Caddy security fixes">
+          <span data-testid="caddy-security-fixes">
+            {info.caddyVersion ? (
+              <>
+                The new version installs Caddy <span className="mono">{vText(info.caddyVersion)}</span>, which fixes security problems.
+              </>
+            ) : (
+              'The new version installs a Caddy release that fixes security problems.'
+            )}{' '}
+            Caddy is only updated with Caddy Proxy Manager, so upgrade soon.
+          </span>
+        </Callout>
+      ) : (
+        info.caddyVersion && (
+          <p className="text-sm text-fg-muted" data-testid="caddy-version">
+            Includes Caddy <span className="mono text-fg">{vText(info.caddyVersion)}</span>.
+          </p>
+        )
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {msi ? (
           <a href={msi.downloadUrl} className={buttonClasses({ variant: 'primary' })} data-testid="download-msi">
@@ -176,8 +198,8 @@ function Body({ info, onClose }: { info: ManagerUpdateInfo; onClose: () => void 
 
       <div className="rounded-md border border-border bg-surface-2/60 px-3.5 py-3 text-sm text-fg-muted">
         <p>
-          <span className="font-medium text-fg">How to upgrade:</span> run the MSI on this server; settings, hosts and certificates are kept; Caddy keeps
-          serving while the manager restarts.
+          <span className="font-medium text-fg">How to upgrade:</span> run the MSI on this server; settings, hosts and certificates are kept. Caddy keeps
+          serving while the manager restarts. If the new version supports a newer Caddy, the manager then updates Caddy, which takes it offline for a few seconds.
         </p>
         {msi?.sha256 && (
           <div className="mt-2.5 flex items-center gap-2">
@@ -294,20 +316,21 @@ export function ManagerUpdatePill() {
   const q = useManagerUpdate();
   const open = useOpenManagerUpdate();
   const version = useMemo(() => (q.data?.updateAvailable ? q.data.latest?.version : undefined), [q.data]);
+  const security = !!q.data?.caddySecurityFixes;
   if (!version) return null;
   return (
     <button
       type="button"
       onClick={open}
       data-testid="manager-update-pill"
-      aria-label={`Caddy Proxy Manager ${vText(version)} is available`}
+      aria-label={`Caddy Proxy Manager ${vText(version)} is available${security ? ' with Caddy security fixes' : ''}`}
       className={cn(
-        'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2.5 text-sm font-medium text-accent-text shadow-xs',
-        'hover:border-accent/70 focus-visible:outline-2 focus-visible:outline-ring',
+        'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-sm font-medium shadow-xs focus-visible:outline-2 focus-visible:outline-ring',
+        security ? 'border-warning/40 bg-warning-soft text-warning hover:border-warning/70' : 'border-accent/40 bg-accent-soft text-accent-text hover:border-accent/70',
       )}
     >
       <ArrowUpCircle size={14} aria-hidden />
-      <span className="hidden sm:inline">Update available</span>
+      <span className="hidden sm:inline">{security ? 'Security update' : 'Update available'}</span>
       <span className="mono text-xs">{vText(version)}</span>
     </button>
   );

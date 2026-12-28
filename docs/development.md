@@ -52,6 +52,11 @@ The DNS-01, secret-scrubbing and cluster tests also need Caddy builds with plugi
 `CaddyVersion.Tested` with the plugins, because caddyserver.com's build server always builds the newest Caddy tag for a
 custom build, and checks that each binary reports that version and lists the plugin modules. CI runs the same script.
 
+`caddy-build/` is the Caddy build with plugins that each release publishes (`caddy-with-plugins_<ver>_windows_<arch>.zip`):
+`main.go` lists the plugins, `go.mod` and `go.sum` lock Caddy and the plugin versions. Move them together with
+`CaddyVersion.Tested`. The release job builds the archives with `caddy-build/build.ps1` and embeds their SHA-512 in the
+manager; local and CI builds have no such manifest, so there plugins can only be installed by uploading a build.
+
 End-to-end tests (real Caddy, real sockets, real processes) write a JSON artifact per test to `CPM_E2E_ARTIFACTS`
 (CI uploads `TestResults/e2e`) or `e2e-artifacts/` next to the test binaries. Windows-only suites
 (`Category=WindowsE2E`, `WindowsService`) run on the elevated `windows-latest` runner: throw-away services against

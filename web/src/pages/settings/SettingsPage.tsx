@@ -684,22 +684,15 @@ function UpdatesForm({ settings }: { settings: BinarySettings }) {
     <form onSubmit={(e) => void submit(e)} noValidate>
       <Card className="p-5">
         <fieldset disabled={!isAdmin || save.isPending} className="min-w-0">
-          <FormSection title="Update checks" description="The manager checks GitHub for new Caddy releases and raises an event when one is available.">
+          <FormSection title="Update checks" description="How often the manager looks for new versions of Caddy Proxy Manager on GitHub. Caddy itself is updated together with the manager, to the version it was tested with.">
             <SwitchField label="Check for updates automatically" checked={form.autoCheckUpdates} onChange={(v) => set('autoCheckUpdates', v)} />
             <Field label="Check interval (hours)" error={errors.checkIntervalHours} className="max-w-xs">
               <NumberInput min={1} max={168} value={form.checkIntervalHours} onValueChange={(v) => set('checkIntervalHours', v)} disabled={!form.autoCheckUpdates} />
             </Field>
-            <SwitchField
-              label="Install updates automatically"
-              description="Off by default. When on, new releases are installed after validation, with automatic rollback if Caddy fails to start."
-              checked={form.autoInstallUpdates}
-              onChange={(v) => set('autoInstallUpdates', v)}
-              disabled={!form.autoCheckUpdates}
-            />
             <DescriptionList
               items={[
                 { label: 'Last checked', value: formatDateTime(form.lastCheckedAt) },
-                { label: 'Latest known version', value: form.latestKnownVersion ?? '—', mono: true },
+                { label: 'Supported Caddy version', value: binary.data?.pinned.version ?? '—', mono: true },
                 {
                   label: 'Plugins',
                   value: (
@@ -711,7 +704,7 @@ function UpdatesForm({ settings }: { settings: BinarySettings }) {
               ]}
             />
           </FormSection>
-          <FormSection title="Outbound proxy" description="Used by the manager for downloads from GitHub and caddyserver.com and for update checks. Optionally also given to Caddy for ACME and DNS-provider API calls.">
+          <FormSection title="Outbound proxy" description="Used by the manager for downloads from GitHub, the plugin catalog of caddyserver.com and update checks. Optionally also given to Caddy for ACME and DNS-provider API calls.">
             <Field label="Proxy URL" error={errors.outboundProxy} hint="Leave empty for a direct connection.">
               <Input mono placeholder="http://proxy.corp.local:8080" value={form.outboundProxy ?? ''} onChange={(e) => set('outboundProxy', e.target.value)} />
             </Field>

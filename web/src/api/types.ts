@@ -385,9 +385,7 @@ export interface BinarySettings {
   plugins: string[];
   autoCheckUpdates: boolean;
   checkIntervalHours: number;
-  autoInstallUpdates: boolean;
   lastCheckedAt?: IsoDate | null;
-  latestKnownVersion?: string | null;
   outboundProxy?: string | null;
   /** Also give Caddy the proxy (HTTPS_PROXY/HTTP_PROXY) so ACME works behind a corporate proxy. */
   proxyCaddyTraffic: boolean;
@@ -566,14 +564,27 @@ export interface ManagerUpdateInfo {
   newerReleases: ReleaseInfo[];
   checkedAt?: IsoDate;
   error?: string;
+  /** Caddy version the newest release installs (e.g. "v2.11.9"); null when its notes do not state one. */
+  caddyVersion?: string | null;
+  /** A release newer than the installed one brings a Caddy version with security fixes. */
+  caddySecurityFixes: boolean;
 }
 
 export interface BinaryOverview {
   installed?: InstalledBinary;
-  latest?: ReleaseInfo;
+  /** The one Caddy release this manager version is tested with and installs. */
+  pinned: ReleaseInfo;
+  /** The installed Caddy is older than `pinned`. */
   updateAvailable: boolean;
-  lastCheckedAt?: IsoDate;
+  /** The installed Caddy is not `pinned` (older or newer). */
+  versionMismatch: boolean;
   desiredPlugins: string[];
+  /** Plugins in the tested Caddy build that is published with this manager version. */
+  bundledPlugins: string[];
+  /** Desired plugins that are not in that build: only an uploaded Caddy can provide them. */
+  pluginsNeedingUpload: string[];
+  /** False when no build with plugins was published for this manager version. */
+  pluginBuildAvailable: boolean;
   pluginsOutOfSync: boolean;
   platform: string;
   /** A previous binary exists and POST /api/caddy/binary/rollback is possible. */

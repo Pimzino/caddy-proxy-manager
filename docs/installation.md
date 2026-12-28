@@ -8,7 +8,7 @@ This page explains how to install Caddy Proxy Manager on a Windows server, what 
 - Windows build 17763 or later. The installer reads the real build number and refuses older systems such as Windows Server 2016.
 - A local administrator account to install.
 - No .NET runtime or other prerequisite. `CaddyManager.exe` is self-contained.
-- Caddy itself is not bundled. The manager downloads the official Caddy release the first time it starts, or you upload it yourself on an offline server (see [First start and the Caddy download](#first-start-and-the-caddy-download)).
+- Caddy itself is not bundled. The manager downloads the Caddy version it was tested with the first time it starts, or you upload it yourself on an offline server (see [First start and the Caddy download](#first-start-and-the-caddy-download)).
 
 ### Outbound access
 
@@ -16,9 +16,9 @@ The server works without Internet access, but some features need outbound HTTPS 
 
 | Host | Used for |
 |---|---|
-| `api.github.com` | Checking for new Caddy releases and new Caddy Proxy Manager releases |
-| `github.com` | Downloading official Caddy releases and their checksum files |
-| `caddyserver.com` | The plugin catalogue and Caddy builds with plugins |
+| `api.github.com` | Checking for new Caddy Proxy Manager releases, and Caddy's release notes |
+| `github.com` | Downloading Caddy: official releases with their checksum files, and the build with plugins |
+| `caddyserver.com` | The plugin catalogue |
 | `acme-v02.api.letsencrypt.org` (or your ACME CA) | Certificates from Let's Encrypt; also the Readiness clock check |
 | `api.ipify.org` | Optional: the Readiness DNS check uses it to learn the server's public address |
 
@@ -192,7 +192,7 @@ The MSI remembers the UI port it last used for its firewall rule and Start-menu 
 When the manager service starts for the first time, it works in the background and the web UI is available straight away:
 
 1. It creates a one-time setup token (see [Getting started](getting-started.md)).
-2. It downloads the latest official Caddy release from GitHub and checks it against the SHA-512 checksum published with the release.
+2. It downloads the official release of the Caddy version it supports from GitHub and checks it against the SHA-512 checksum published with the release.
 3. It writes a minimal Caddy configuration, registers the `Caddy` Windows service and starts it.
 4. It applies the current configuration.
 
@@ -202,7 +202,7 @@ The manager repeats steps 3 and 4 at every start, so it also repairs the Caddy s
 
 If the download fails, the manager raises the alert **Caddy is not installed and the automatic installation failed**. To install Caddy without Internet access:
 
-1. On a machine with Internet access, download `caddy_<version>_windows_amd64.zip` (or `caddy.exe`) from https://github.com/caddyserver/caddy/releases. Note the SHA-512 value for that file from `caddy_<version>_checksums.txt` on the same page.
+1. On a machine with Internet access, download `caddy_2.11.9_windows_amd64.zip` from https://github.com/caddyserver/caddy/releases/tag/v2.11.9. Use this version: it is the one this manager is tested with. Note the SHA-512 value for that file from `caddy_2.11.9_checksums.txt` on the same page. If you need plugins, download `caddy-with-plugins_2.11.9_windows_amd64.zip` from the GitHub release of your Caddy Proxy Manager version instead.
 2. Sign in to the web UI as an Admin and open **Caddy › Service & Updates**.
 3. Open the actions menu of the **Caddy binary** card and select **Upload binary (offline)…**.
 4. Choose the file, optionally paste the checksum into **SHA-512 checksum**, and select **Upload and install**.
@@ -217,7 +217,7 @@ Run the newer MSI on the server, or re-run `install.ps1` from the newer zip. Hos
 
 The console tells you when a newer release is available. See [Updates](updates.md). You cannot install an older MSI over a newer one: the installer stops with "A newer version of Caddy Proxy Manager is already installed. Uninstall it first to downgrade."
 
-Caddy itself is updated separately, from **Caddy › Service & Updates**. See [Caddy service](caddy-service.md).
+If the new version supports a newer Caddy, the manager updates Caddy shortly after it starts. Your sites are then offline for a few seconds, so plan the upgrade accordingly. Caddy is never updated on its own. On a server without Internet access, upload the new Caddy after the upgrade. See [Update Caddy](caddy-service.md#update-caddy).
 
 ## Repair
 

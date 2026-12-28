@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace CaddyManager.Platform.Binary;
 
 /// <summary>
-/// Caddy's naming for this server: Go (GOOS/GOARCH, used by the caddyserver.com build API) and the release asset names
+/// Caddy's naming for this server: Go (GOOS/GOARCH) and the release asset names
 /// (caddy_2.11.4_windows_amd64.zip). The product runs on 64-bit Windows only, so the OS is always "windows"; the record
 /// can still describe another platform, e.g. the target of an uploaded binary that is refused.
 /// </summary>
@@ -31,11 +31,4 @@ public sealed record CaddyPlatform(string GoOs, string GoArch)
 
     public static string ReleaseDownloadUrl(CaddyVersion version, string asset) =>
         $"https://github.com/caddyserver/caddy/releases/download/{version}/{asset}";
-
-    /// <summary>caddyserver.com custom build URL with the given plugin packages.</summary>
-    public string BuildServerUrl(IEnumerable<string> packages)
-    {
-        var q = string.Join("", packages.Select(p => "&p=" + Uri.EscapeDataString(p)));
-        return $"https://caddyserver.com/api/download?os={GoOs}&arch={GoArch}{q}";
-    }
 }

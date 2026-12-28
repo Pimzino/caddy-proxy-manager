@@ -21,7 +21,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BinarySettings, CaddySettings, ManagerUpdateInfo, RegenerateTokenResult, ServerSummary, SiteHost, TrafficReport } from '../../src/api/types.ts';
+import type { BinaryOverview, BinarySettings, CaddySettings, ManagerUpdateInfo, RegenerateTokenResult, ServerSummary, SiteHost, TrafficReport } from '../../src/api/types.ts';
 import { allPages, unpublishedDocs } from '../../src/docs/manifest.ts';
 import { Browser, type Page, until } from './cdp.ts';
 import { Mock, WEB } from './mock-server.ts';
@@ -916,7 +916,7 @@ async function managerUpdateScenarios() {
 
     // Dark theme
     await page.eval(`localStorage.setItem('cpm.theme', 'dark')`);
-    await page.goto(`${mock.base}/caddy/service`, `location.pathname === '/caddy/service' && !!${PILL} && __e2e.has('Release notes — v2.11.4')`, 'Service & Updates (dark)');
+    await page.goto(`${mock.base}/caddy/service`, `location.pathname === '/caddy/service' && !!${PILL} && __e2e.has('Release notes — v2.11.9')`, 'Service & Updates (dark)');
     await check(S, ['MU-8'], 'Service & Updates shows the (not dismissible) manager notice and Caddy’s release notes', async () => {
       const r = await page.eval<{ notice: boolean; dismiss: boolean; dark: boolean }>(`({ notice: __e2e.has('Caddy Proxy Manager v1.1.0 is available'), dismiss: !!document.querySelector('button[aria-label^="Hide this notice"]'), dark: document.documentElement.classList.contains('dark') })`);
       return eq(r, { notice: true, dismiss: false, dark: true }, 'service page');
@@ -1055,6 +1055,108 @@ interface DocCrawl {
   links: string[];
   leaks: string[];
 }
+/**
+ * The Caddy version comes with the manager (Service & Updates, Plugins).
+ *
+ * How it could fail: a way to pick another version is still offered; an older or a newer installed Caddy looks fine;
+ * the install request names a version; a plugin outside the tested build can be "installed" and the request then fails;
+ * the upload dialog does not say which version is tested; the settings still offer automatic Caddy updates.
+ */
+async function pinnedCaddyScenarios() {
+  let S = 'pinned-caddy';
+  const ready = `location.pathname === '/caddy/service' && __e2e.has('Supported version')`;
+  await scenario(S, {}, async ({ mock, page }) => {
+    await page.goto(`${mock.base}/caddy/service`, `${ready} && __e2e.has('Caddy v2.11.9 is the supported version')`, 'Service & Updates');
+    await check(S, ['PIN-1'], 'an older Caddy: “Update to v2.11.9” is offered, no “Check now” and no way to pick a version', async () => {
+      await page.eval(`document.querySelector('button[aria-label="More binary actions"]').click()`);
+      await page.waitFor('the menu', `__e2e.has('Upload binary (offline)…')`);
+      return eq(
+        await page.eval(`[__e2e.withText('main button', 'Update to v2.11.9').length, __e2e.withText('main button', 'Check now').length, __e2e.has('Install specific version')]`),
+        [1, 0, false],
+        'update button, check button, version picker',
+      );
+    });
+    await shot(page, 'pinned-caddy-older');
+    await page.eval(`__e2e.click('[role="menuitem"]', 'Upload binary (offline)…')`);
+    await check(S, ['PIN-2'], 'the upload dialog names the tested version and warns about any other', async () => {
+      await page.waitFor('the dialog', `!!document.querySelector('[aria-modal="true"]')`);
+      const t = await page.eval<string>(`__e2e.norm(__e2e.dialog().textContent)`);
+      return t.includes('Use Caddy v2.11.9') && t.includes('Any other version is untested') ? undefined : t;
+    });
+    await page.waitFor('animations to settle', settled);
+    await shot(page, 'pinned-caddy-upload');
+    await page.eval(`__e2e.click('button', 'Cancel', __e2e.dialog())`);
+
+    await page.eval(`(() => { const f = window.fetch; window.__installBodies = []; window.fetch = (u, o) => { if (String(u).endsWith('/api/caddy/binary/install')) window.__installBodies.push(o && o.body); return f(u, o); }; })()`);
+    await page.eval(`__e2e.click('main button', 'Update to v2.11.9')`);
+    await page.waitFor('the confirmation', `__e2e.has('Update Caddy to v2.11.9?')`);
+    await page.eval(`__e2e.click('button', 'Update', __e2e.dialog())`);
+    await check(S, ['PIN-3'], 'the install request names no version; afterwards the card says “Supported”', async () => {
+      await until('the installed version', async () => (await mock.api<BinaryOverview>('GET', '/api/caddy/binary')).installed?.version === 'v2.11.9', 60_000);
+      const bodies = await page.eval(`window.__installBodies`);
+      await page.goto(`${mock.base}/caddy/service?done`, `location.search === '?done' && __e2e.has('Reinstall v2.11.9')`, 'the page after the update');
+      return eq(bodies, ['{}'], 'request bodies');
+    });
+
+    await page.goto(`${mock.base}/settings?tab=updates`, `__e2e.has('Supported Caddy version')`, 'Settings › Updates');
+    await check(S, ['PIN-4'], 'the settings offer no automatic Caddy updates', async () => ((await page.eval<boolean>(`__e2e.has('Install updates automatically')`)) ? 'the switch is still there' : undefined));
+
+    await page.goto(`${mock.base}/caddy/plugins?q=l4`, `__e2e.has('In the tested build')`, 'Plugins');
+    await page.eval(`(() => { const i = document.querySelector('input[aria-label="Package path"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'github.com/hslatman/caddy-crowdsec-bouncer/http'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.eval(`__e2e.one('main button', 'Add', document.querySelector('input[aria-label="Package path"]').closest('.border-t')).click()`);
+    await check(S, ['PIN-5'], 'a plugin outside the tested build: a notice explains the upload and “Save & install” is off, “Save list” is on', async () => {
+      await page.waitFor('the notice', `__e2e.has('These plugins need a Caddy you build yourself')`, 5_000);
+      return eq(
+        await page.eval(`[__e2e.one('main button', 'Save & install').disabled, __e2e.one('main button', 'Save list').disabled, __e2e.has('Needs your own build')]`),
+        [true, false, true],
+        'install disabled, save disabled, badge',
+      );
+    });
+    await shot(page, 'pinned-caddy-plugin-outside');
+    await page.eval(`__e2e.click('main button', 'Save list')`);
+    await until('the saved list', async () => (await mock.api<BinaryOverview>('GET', '/api/caddy/binary')).pluginsNeedingUpload.length === 1, 8_000);
+    await page.goto(`${mock.base}/caddy/service`, `${ready} && __e2e.has('Your plugins need a Caddy you build yourself')`, 'Service & Updates with an outside plugin');
+    await check(S, ['PIN-6'], 'Service & Updates then offers the upload, not an install', async () =>
+      eq(await page.eval(`[__e2e.withText('main button', 'Upload binary…').length, __e2e.withText('main button', 'Reinstall').length]`), [1, 0], 'upload, reinstall'),
+    );
+  });
+
+  S = 'pinned-caddy-newer';
+  await scenario(S, { MOCK_CADDY: 'newer' }, async ({ mock, page }) => {
+    await page.goto(`${mock.base}/caddy/service`, `${ready} && __e2e.has('Caddy v2.12.0 is not tested with this manager')`, 'Service & Updates');
+    await check(S, ['PIN-7'], 'a newer Caddy is marked untested, also in the top bar; going to the supported version is offered', async () =>
+      eq(
+        await page.eval(`[__e2e.withText('main button', 'Install supported version v2.11.9').length, !!document.querySelector('a[aria-label^="Caddy: "][aria-label$="untested version"]')]`),
+        [1, true],
+        'button, top bar',
+      ),
+    );
+    await shot(page, 'pinned-caddy-newer');
+  });
+
+  S = 'pinned-caddy-no-build';
+  await scenario(S, { MOCK_CADDY: 'noBuild' }, async ({ mock, page }) => {
+    await page.goto(`${mock.base}/caddy/service`, `${ready} && __e2e.has('No tested build with plugins for this manager version')`, 'Service & Updates');
+    await check(S, ['PIN-8'], 'without a published plugin build no install is offered while plugins are selected', async () =>
+      eq(await page.eval(`__e2e.withText('main button', 'Update to').length`), 0, 'update buttons'),
+    );
+  });
+
+  S = 'manager-update-security';
+  await scenario(S, { MOCK_MANAGER_UPDATE: 'security' }, async ({ mock, page }) => {
+    await page.goto(`${mock.base}/`, `!!${PILL} && __e2e.has('Caddy Proxy Manager v1.1.0 is available with Caddy security fixes')`, 'the dashboard');
+    await check(S, ['PIN-9'], 'a release with Caddy security fixes says so in the top bar and in the dialog, with the Caddy version', async () => {
+      const pill = await page.eval<string>(`__e2e.norm(${PILL}.innerText)`);
+      await page.eval(`${PILL}.click()`);
+      await page.waitFor('the dialog', `!!document.querySelector('[data-testid="caddy-security-fixes"]')`);
+      const t = await page.eval<string>(`__e2e.norm(document.querySelector('[data-testid="caddy-security-fixes"]').textContent)`);
+      return eq([pill, t.includes('installs Caddy v2.11.9, which fixes security problems')], ['Security update v1.1.0', true], 'pill, dialog');
+    });
+    await page.waitFor('animations to settle', settled);
+    await shot(page, 'manager-update-security');
+  });
+}
+
 async function docsScenarios() {
   let S = 'docs';
   await scenario(S, { MOCK_ANON: '1' }, async ({ mock, page }) => {
@@ -1339,6 +1441,7 @@ try {
   await serversScenario();
   await brandingScenario();
   await managerUpdateScenarios();
+  await pinnedCaddyScenarios();
   await docsScenarios();
 } finally {
   mkdirSync(ARTIFACTS, { recursive: true });

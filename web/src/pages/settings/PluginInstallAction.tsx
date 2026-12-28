@@ -1,19 +1,21 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Hammer } from 'lucide-react';
+import { AlertTriangle, Download } from 'lucide-react';
 import { qk, useBinaryOverview, useInstallBinary, useIsManagedNode, useJob, useSavePlugins } from '@/api/hooks';
 import { useAuth } from '@/auth';
 import { useFeedback } from '@/components/feedback';
 import { JobDialog } from '@/components/JobDialog';
 import { Button, useConfirm } from '@/components/ui';
+import { pluginsOutsideBuild } from '@/lib/plugins';
 
 /**
  * Warning box for a Caddy plugin the configuration needs but the installed binary lacks, with the
- * "Add plugin and rebuild Caddy" action: adds the Go package to the desired plugins (PUT /api/caddy/plugins) and starts the
+ * "Add plugin and install" action: adds the Go package to the desired plugins (PUT /api/caddy/plugins) and starts the
  * binary install job (POST /api/caddy/binary/install), following it in the job dialog. Unsaved settings on the page are
- * kept (neither call touches the settings document). Stays mounted once the plugin is installed so the job dialog is not
- * torn down when the build finishes.
+ * kept (neither call touches the settings document). A plugin outside the tested build cannot be installed from here: the
+ * box then says that a Caddy built with it must be uploaded. Stays mounted once the plugin is installed so the job dialog is not
+ * torn down when the install finishes.
  */
 export function PluginRequirement({
   pkg,
@@ -82,27 +84,29 @@ function PluginInstallAction({
   const desired = binary.data?.desiredPlugins ?? [];
   const alreadyDesired = desired.includes(pkg);
   const next = alreadyDesired ? desired : [...desired, pkg];
+  // Every plugin on the list must be in the tested build, or the manager cannot install it.
+  const needUpload = pluginsOutsideBuild(binary.data, next);
 
   const run = async () => {
     const ok = await confirm({
-      title: alreadyDesired ? 'Rebuild and install Caddy?' : `Add the ${what} plugin and rebuild Caddy?`,
+      title: alreadyDesired ? `Install Caddy with the ${what} plugin?` : `Add the ${what} plugin and install Caddy with it?`,
       message: (
         <>
           {alreadyDesired ? (
             <>
-              <span className="mono text-fg">{pkg}</span> is already in the desired plugins but not in the installed binary.{' '}
+              <span className="mono text-fg">{pkg}</span> is already in the desired plugins but not in the installed Caddy.{' '}
             </>
           ) : (
             <>
               <span className="mono text-fg">{pkg}</span> is added to the desired plugins.{' '}
             </>
           )}
-          A custom Caddy build with {next.length} plugin{next.length === 1 ? '' : 's'} is downloaded from caddyserver.com, validated against the
-          current configuration and swapped in. Caddy restarts briefly; the previous binary is restored if it fails. Unsaved changes on this page
-          are kept — save them after the build.
+          It is included in the tested build of Caddy {binary.data?.pinned.version}. The build is downloaded from GitHub, its checksum is verified, it is
+          validated against the current configuration and swapped in. Caddy restarts briefly; the previous binary is restored if it fails. Unsaved
+          changes on this page are kept — save them after the install.
         </>
       ),
-      confirmLabel: 'Add & rebuild',
+      confirmLabel: alreadyDesired ? 'Install' : 'Add & install',
     });
     if (!ok) return;
     try {
@@ -111,25 +115,40 @@ function PluginInstallAction({
       setJobId(started.id);
       setDialogOpen(true);
     } catch (err) {
-      feedback.failed(err, { title: 'Could not start the rebuild' });
+      feedback.failed(err, { title: 'Could not start the install' });
     }
   };
 
   const action = managed ? (
     <span className="text-xs text-fg-subtle">Plugins are managed on the primary; this server installs them automatically after the next sync.</span>
   ) : !isAdmin ? (
-    <span className="text-xs text-fg-subtle">An administrator can add the plugin and rebuild Caddy.</span>
+    <span className="text-xs text-fg-subtle">An administrator can add the plugin and install Caddy with it.</span>
+  ) : binary.data && (needUpload.length > 0 || !binary.data.pluginBuildAvailable) ? (
+    <span className="text-xs text-fg-subtle" data-testid="plugin-needs-upload">
+      {needUpload.length > 0 ? (
+        <>
+          The tested Caddy build does not contain <span className="mono break-all">{needUpload.join(', ')}</span>.
+        </>
+      ) : (
+        'This manager version was published without a Caddy build that contains plugins.'
+      )}{' '}
+      Build Caddy {binary.data.pinned.version} with your plugins and upload it on{' '}
+      <Link to="/caddy/service" className="text-accent-text hover:underline">
+        Service &amp; Updates
+      </Link>
+      .
+    </span>
   ) : (
     <div className="flex flex-wrap items-center gap-2">
       <Button
         size="sm"
         variant="primary"
-        icon={<Hammer size={14} />}
+        icon={<Download size={14} />}
         loading={save.isPending || install.isPending}
         disabled={binary.isPending || state === 'running'}
         onClick={() => void run()}
       >
-        {alreadyDesired ? 'Rebuild Caddy' : 'Add plugin and rebuild Caddy'}
+        {alreadyDesired ? 'Install Caddy with this plugin' : 'Add plugin and install'}
       </Button>
       {state === 'running' && !dialogOpen && (
         <Button size="sm" variant="ghost" onClick={() => setDialogOpen(true)}>

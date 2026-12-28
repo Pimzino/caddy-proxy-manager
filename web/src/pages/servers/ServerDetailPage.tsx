@@ -417,8 +417,8 @@ function CaddyCard({ s, local, now }: { s: ServerSummary; local?: ServerSummary;
       title: `Update Caddy on ${s.name}?`,
       message: (
         <>
-          Downloads the latest Caddy release{info?.caddyPlugins.length ? ' with this server’s plugins' : ''}, validates the configuration with it
-          and restarts Caddy. The previous binary is kept for rollback.
+          Installs the Caddy version that {s.isLocal ? 'this manager' : 'the manager on that server'} supports
+          {info?.caddyPlugins.length ? ', with its plugins' : ''}, validates the configuration with it and restarts Caddy. The previous binary is kept for rollback.
           {s.isLocal ? '' : ' The job runs on the node; you can close the progress window.'}
         </>
       ),

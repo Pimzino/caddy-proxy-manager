@@ -92,12 +92,12 @@ Each node has an actions menu:
 | Action | Role | What it does |
 |---|---|---|
 | Open | Viewer | Opens the server's details, charts, Caddy state and **Configuration sync** card. |
-| Sync now | Operator | Pushes the current configuration immediately. Also retries a failed Caddy rebuild. |
+| Sync now | Operator | Pushes the current configuration immediately. Also retries a failed Caddy install. |
 | Rotate key (new join token) | Admin | Gives a joined node a new key and a new token. For a node that is still waiting to join, the item is **Regenerate join token**. |
 | Edit | Admin | Changes the name or URL, and can re-pin the node's HTTPS certificate. |
 | Remove | Admin | Stops managing the node and tells it to leave the cluster. |
 
-On a node's details page, **Restart** restarts Caddy on the node (Operator) and **Update Caddy** installs a Caddy version there (Admin).
+On a node's details page, **Restart** restarts Caddy on the node (Operator) and **Update Caddy** installs the Caddy version that the node's manager supports (Admin).
 
 ### Rotating a node's key
 
@@ -181,7 +181,7 @@ Configure storage on the primary. It is a replicated setting, so every node uses
 | Redis | You run a standalone Redis server | Needs the plugin `github.com/pberkel/caddy-storage-redis`. Enter one `host:port`: Redis Cluster and Sentinel are not supported. Optional TLS and value encryption. |
 | Custom JSON | Consul, S3, PostgreSQL or another Caddy storage module | Paste the storage JSON, for example `{"module": "consul", ...}`. It is stored encrypted. Needs the module's plugin. |
 
-For Redis and Custom JSON, add the plugin on the primary's **Plugins** page and rebuild Caddy **before** you save. The primary refuses the setting while its Caddy lacks the module. Nodes then rebuild Caddy with the replicated plugin list.
+For Redis and Custom JSON, add the plugin on the primary's **Plugins** page and install it **before** you save. The primary refuses the setting while its Caddy lacks the module. Nodes then install Caddy with the replicated plugin list. The tested build contains the Redis plugin; for other storage plugins, [build Caddy yourself](plugins.md#build-caddy-with-other-plugins) and upload it on every server.
 
 #### Using a Windows file share
 
@@ -200,7 +200,7 @@ All servers must use the same folder directly. Do not replicate the storage fold
 - The primary sends a heartbeat to every node every 15 seconds and pushes the configuration when a node runs another revision.
 - The primary builds bundles only from configuration that its own Caddy accepted. A change that Caddy rejects on the primary never reaches the nodes.
 - A node applies a bundle completely or not at all. If its Caddy rejects the configuration, the node restores its previous data and keeps running the previous configuration.
-- If a bundle needs plugins the node's Caddy lacks, the node rebuilds Caddy first and applies the configuration afterwards. If the rebuild fails, the node keeps its previous configuration and retries after 10 minutes, then 30 minutes, then 1.5 hours and so on, at most every 6 hours. **Sync now** retries at once.
+- If a bundle needs plugins the node's Caddy lacks, the node installs Caddy with them first and applies the configuration afterwards. If that fails, for example because a plugin is not in the tested build and must be uploaded on the node, the node keeps its previous configuration and retries after 10 minutes, then 30 minutes, then 1.5 hours and so on, at most every 6 hours. **Sync now** retries at once.
 - A revision a node could not apply is not pushed again automatically for 5 minutes. A new change or **Sync now** is pushed at once.
 - If a certificate's files cannot be read on the primary during a push, nodes keep their copy instead of deleting it. The node's **Configuration sync** card shows a warning.
 
@@ -229,7 +229,7 @@ A primary's database that starts on a machine with another name becomes a new pr
 | Event | When | Alert switch on Notifications |
 |---|---|---|
 | Server '…' is offline | Three heartbeats in a row failed. A **Recovered** event follows when the node answers again. | **Server offline** |
-| Configuration sync to server '…' failed | The node could not apply the configuration, a Caddy rebuild failed, the node refused a bundle as too large, or the node obeys another primary instance. A **Recovered** event follows when the node runs the current configuration. | **Configuration rejected** |
+| Configuration sync to server '…' failed | The node could not apply the configuration, installing Caddy with the needed plugins failed, the node refused a bundle as too large, or the node obeys another primary instance. A **Recovered** event follows when the node runs the current configuration. | **Configuration rejected** |
 | Server '…' was removed but could not be told to leave | A removed node still trusts its cluster key. | None (Events page only) |
 
 A node that is waiting to join raises no alerts.
@@ -258,7 +258,7 @@ See [Command line](cli.md) for details.
 | The node refused the request because it is too large (HTTP 413) | The configuration exceeds 64 MB, usually because of thousands of certificates. Remove unused certificates or hosts. |
 | The node is temporarily refusing requests from this address (HTTP 429) | Many rejected requests came from the primary's address. It clears after a minute. Check the node's manager log. |
 | Node **Offline** | Check the firewall, port and DNS between the primary and the node, and that the node's `CaddyProxyManager` service runs. The node keeps serving. |
-| Configuration sync to server … failed | Caddy on the node rejected the configuration, for example because a node-local port is already in use, or Caddy could not be rebuilt with the primary's plugins. The node keeps its previous configuration. |
+| Configuration sync to server … failed | Caddy on the node rejected the configuration, for example because a node-local port is already in use, or Caddy could not be installed with the primary's plugins. The node keeps its previous configuration. |
 | Every server requests its own certificates, or HTTP-01 fails behind the load balancer | The storage backend is **Local folder**. Configure [shared storage](#shared-caddy-storage). |
 | Caddy log shows `access is denied` under the storage path | The computer account lacks **Modify** on the share or folder, or its group membership is not effective yet. |
 | `cluster join` says "Stop the CaddyProxyManager service first" | Run `net stop CaddyProxyManager`, the command, then `net start CaddyProxyManager`. |

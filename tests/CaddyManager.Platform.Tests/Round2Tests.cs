@@ -516,7 +516,7 @@ public class BinarySettingsTests
         using var svc = new PlatformServices(env, 12279, "{}");
         var bin = svc.Get<CaddyBinaryManager>();
         var ct = TestContext.Current.CancellationToken;
-        var current = new BinarySettings { OutboundProxy = "http://svc:S3cret@proxy:8080", LastCheckedAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), LatestKnownVersion = "v2.11.4" };
+        var current = new BinarySettings { OutboundProxy = "http://svc:S3cret@proxy:8080", LastCheckedAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc) };
 
         var (_, noProxy) = await PlatformEndpoints.ValidateBinarySettingsAsync(new BinarySettings { ProxyCaddyTraffic = true }, current, bin, ct);
         Assert.NotNull(noProxy);
@@ -536,7 +536,6 @@ public class BinarySettingsTests
         Assert.Equal("localhost,10.0.0.0/8", ok.NoProxy);
         Assert.Equal("my-org/cpm", ok.ManagerReleaseRepo);
         Assert.Equal(current.LastCheckedAt, ok.LastCheckedAt);
-        Assert.Equal("v2.11.4", ok.LatestKnownVersion);
     }
 }
 

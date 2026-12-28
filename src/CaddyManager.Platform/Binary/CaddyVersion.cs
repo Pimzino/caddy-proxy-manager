@@ -13,7 +13,8 @@ public sealed partial record CaddyVersion(int Major, int Minor, int Patch, strin
     private static partial Regex Pattern();
 
     /// <summary>
-    /// The Caddy release the generated configuration and the integration tests are verified against. CI downloads exactly
+    /// The Caddy release the generated configuration and the integration tests are verified against, and the only one the
+    /// manager downloads: a new Caddy reaches servers with a new manager version. CI downloads exactly
     /// this release (.github/workflows/build.yml reads it from this line) and fails when `caddy version` differs. Bump it
     /// only after reading the release notes of every version in between (https://github.com/caddyserver/caddy/releases):
     /// v2.11.0, for example, changed the Host header sent to HTTPS upstreams.

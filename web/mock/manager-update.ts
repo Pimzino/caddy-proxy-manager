@@ -1,15 +1,16 @@
 // Mock of the Caddy Proxy Manager self-update check (GET /api/system/manager-update, POST …/check).
 // MOCK_MANAGER_UPDATE=available (default: installed 1.0.1, GitHub has 1.1.0 and 1.0.2),
+// security (as available, and 1.1.0 ships a Caddy with security fixes),
 // none (installed 1.1.0, nothing newer) or error (the GitHub request fails; `error` is set, HTTP 200).
 import type { BinaryOverview, ManagerUpdateInfo, ReleaseInfo } from '../src/api/types.ts';
 import { RECORDED_MANAGER_RELEASES } from './manager-releases.ts';
 
 export const OFFICIAL_MANAGER_REPO = 'Pimzino/caddy-proxy-manager';
-export type ManagerUpdateMode = 'available' | 'none' | 'error';
+export type ManagerUpdateMode = 'available' | 'security' | 'none' | 'error';
 
 export function managerUpdateMode(): ManagerUpdateMode {
   const m = process.env.MOCK_MANAGER_UPDATE;
-  return m === 'none' || m === 'error' ? m : 'available';
+  return m === 'none' || m === 'error' || m === 'security' ? m : 'available';
 }
 
 /** The installed manager version the mock reports everywhere (health, system info, dashboard, binary overview). */
@@ -54,6 +55,8 @@ export function managerUpdateInfo(settings: { checkManagerUpdates: boolean; mana
     repoIsDefault: !settings.managerReleaseRepo?.trim(),
     releasesUrl: `https://github.com/${repo}/releases`,
     currentVersion: installedManagerVersion(),
+    caddyVersion: null,
+    caddySecurityFixes: false,
   };
   if (!settings.checkManagerUpdates) return { ...base, enabled: false, updateAvailable: false, newerReleases: [] };
   if (managerUpdateMode() === 'error')
@@ -67,7 +70,7 @@ export function managerUpdateInfo(settings: { checkManagerUpdates: boolean; mana
     };
   const all = releases();
   const newer = all.filter((r) => cmp(r.version, base.currentVersion) > 0);
-  return { ...base, enabled: true, updateAvailable: newer.length > 0, latest: all[0], newerReleases: newer, checkedAt };
+  return { ...base, enabled: true, updateAvailable: newer.length > 0, latest: all[0], newerReleases: newer, checkedAt, caddyVersion: 'v2.11.9', caddySecurityFixes: managerUpdateMode() === 'security' };
 }
 
 /** Keeps the manager fields of the Caddy binary overview in line with the update check. */

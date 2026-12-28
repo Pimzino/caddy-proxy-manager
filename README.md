@@ -28,14 +28,14 @@ clean admin console, manages certificates (automatic ACME, Caddy's internal CA, 
 server is actually ready to serve traffic, and e-mails you when something goes wrong.
 
 - **No service account, no logged-on user.** Both the manager and Caddy run as Windows services under LocalSystem.
-- **Caddy lifecycle.** Downloads the latest Caddy release (SHA-512 verified), shows when an update is available,
-  updates with validation and automatic rollback, rebuilds Caddy with plugins, supports offline (air-gapped) installs
+- **Caddy lifecycle.** Each release installs the one Caddy version it was tested with (SHA-512 verified) and moves Caddy
+  to it with validation and automatic rollback, with or without plugins; supports offline (air-gapped) installs
   and manual rollback.
 - **Sites.** Proxy hosts (load balancing, health checks, custom locations, header rules, WebSockets, NTLM upstreams),
   redirects, static sites, custom responses, and TCP/UDP streams (with the `caddy-l4` plugin).
 - **Certificates.** Automatic Let's Encrypt / ZeroSSL / private ACME CA (incl. EAB), with the HTTP challenge or the
   **DNS-01 challenge** through 23 built-in DNS provider integrations (Cloudflare, Route 53, Azure DNS, RFC 2136 …;
-  no inbound ports needed, wildcards supported, the provider plugin is added to Caddy for you),
+  no inbound ports needed, wildcards supported, the provider plugin is added to Caddy for you, except for five providers that need your own Caddy build),
   Caddy's internal CA (root exportable for GPO), and your own certificates — uploaded PEM/PFX, referenced PEM or PFX
   files on disk or a share (renewals picked up automatically), or the Windows certificate store (follows AD CS
   auto-enrolment renewals). Point any domain at any certificate.
@@ -69,7 +69,7 @@ server is actually ready to serve traffic, and e-mails you when something goes w
 5. Open **Server › Readiness**, run the checks and apply the suggested fixes (or deploy the GPO script).
 6. Add your first proxy host.
 
-The manager downloads the latest Caddy on first start. On servers without Internet access use
+The manager downloads the Caddy version it was tested with on first start. On servers without Internet access use
 **Caddy › Service & Updates**, the **…** menu of the Caddy binary card, **Upload binary (offline)…**.
 
 ## Documentation
@@ -114,9 +114,9 @@ See [docs/development.md](docs/development.md). In short, on Windows: `.\build.p
 Caddy Proxy Manager is released under the [MIT License](LICENSE). Bundled third-party components and their
 licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-[Caddy](https://caddyserver.com) itself is **not** bundled: the manager downloads the official Caddy binary
-(Apache License 2.0) from Caddy's GitHub releases or caddyserver.com when you install or update it. Plugins you
-choose are licensed by their respective authors.
+[Caddy](https://caddyserver.com) itself is **not** part of the installer: the manager downloads the official Caddy binary
+(Apache License 2.0) from Caddy's GitHub releases, or the Caddy build with plugins from this project's releases when you
+use plugins. The plugins are licensed by their respective authors; the archive contains the licences.
 
 This is an independent community project. It is not affiliated with, sponsored by or endorsed by the Caddy project
 or its maintainers; "Caddy" is used only to describe what this software manages and remains a trademark of its owner.

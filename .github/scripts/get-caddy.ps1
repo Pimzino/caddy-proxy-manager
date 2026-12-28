@@ -5,6 +5,7 @@
     "tested" (default): the release the product is verified against, read from CaddyVersion.Tested in
     src/CaddyManager.Platform/Binary/CaddyVersion.cs, so CI and the product can never disagree. Also exports
     CPM_EXPECT_CADDY_VERSION for the test that asserts the binary's version.
+    "previous": v2.11.8 as .dev/bin/caddy-previous.exe, the older Caddy the update tests start from (PinnedCaddyE2ETests).
     "latest": the newest release (informational job).
     Both fail when the release has no caddy_<ver>_checksums.txt or the zip does not match its SHA-512 entry.
 .PARAMETER ApiBase
@@ -14,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('tested', 'latest')] [string] $Which = 'tested',
+    [ValidateSet('tested', 'previous', 'latest')] [string] $Which = 'tested',
     [string] $ApiBase = 'https://api.github.com',
     [string] $OutDir = ''
 )
@@ -33,6 +34,9 @@ if ($Which -eq 'tested') {
     $m = [regex]::Match($source, 'public const string Tested = "(v\d+\.\d+\.\d+)";')
     if (-not $m.Success) { throw 'CaddyVersion.Tested was not found in CaddyVersion.cs.' }
     $tag = $m.Groups[1].Value
+    $rel = Invoke-RestMethod -Uri "$ApiBase/repos/caddyserver/caddy/releases/tags/$tag" -Headers $headers
+} elseif ($Which -eq 'previous') {
+    $tag = 'v2.11.8'
     $rel = Invoke-RestMethod -Uri "$ApiBase/repos/caddyserver/caddy/releases/tags/$tag" -Headers $headers
 } else {
     $rel = Invoke-RestMethod -Uri "$ApiBase/repos/caddyserver/caddy/releases/latest" -Headers $headers
@@ -68,12 +72,12 @@ Write-Host "SHA-512 of $($asset.name) verified against caddy_${ver}_checksums.tx
 $dest = Join-Path $tmp 'caddy'
 Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$exe = Join-Path $OutDir 'caddy.exe'
+$exe = Join-Path $OutDir $(if ($Which -eq 'previous') { 'caddy-previous.exe' } else { 'caddy.exe' })
 Copy-Item (Join-Path $dest 'caddy.exe') $exe -Force
 
 $reported = (& $exe version) -join ' '
 Write-Host "Caddy for the tests: $reported"
-if (-not $reported.StartsWith("$tag ")) { throw "caddy.exe reports '$reported', expected $tag." }
+if (-not $reported.StartsWith("$tag ")) { throw "$exe reports '$reported', expected $tag." }
 if ($Which -eq 'tested' -and $env:GITHUB_ENV) {
     "CPM_EXPECT_CADDY_VERSION=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 }

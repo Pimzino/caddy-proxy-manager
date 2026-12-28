@@ -10,7 +10,7 @@ namespace CaddyManager.Platform.Background;
 
 /// <summary>
 /// Brings Caddy up when the manager starts, without blocking web host startup:
-/// ensure binary (auto-install latest vanilla release when missing) → boot config → Windows service
+/// ensure binary (install the pinned official release when missing) → boot config → Windows service
 /// registered/repaired (restarting a running Caddy when its environment changed) → Caddy started → current config applied.
 /// After every later binary install (download, upload or rollback) <see cref="AfterInstallAsync"/> repeats the
 /// service and apply steps, so an offline install through the UI completes what a failed bootstrap left undone.
@@ -67,15 +67,15 @@ public sealed class CaddyBootstrapper(
         }
         if (!File.Exists(paths.CaddyExe))
         {
-            logger.LogInformation("Caddy is not installed; installing the latest release automatically");
+            logger.LogInformation("Caddy is not installed; installing {Version} automatically", CaddyVersion.Tested);
             if (!await InstallVanillaAsync(ct))
             {
                 var platform = CaddyPlatform.Current;
                 sink?.Raise(EventSeverity.Error, "caddy",
                     "Caddy is not installed and the automatic installation failed",
                     "Open Caddy → Service & Updates to retry the download. If this server has no Internet access, download " +
-                    $"{platform.ReleaseAssetPattern} (or {CaddyPlatform.BinaryName}) " +
-                    "from https://github.com/caddyserver/caddy/releases on another machine and install it with Upload on that page " +
+                    $"{platform.ReleaseAssetName(CaddyVersion.Parse(CaddyVersion.Tested))} (or {CaddyPlatform.BinaryName}) " +
+                    $"from https://github.com/caddyserver/caddy/releases/tag/{CaddyVersion.Tested} on another machine and install it with Upload on that page " +
                     "(optionally with the SHA-512 from caddy_<version>_checksums.txt); the manager then registers the service and applies " +
                     "the configuration automatically. Behind a proxy, set the outbound proxy in Settings → Updates.",
                     key: NotInstalledKey, alertRule: "caddyDown");

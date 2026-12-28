@@ -11,6 +11,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import type {
+  BinaryOverview,
   AccessList,
   AccessListInput,
   ApplyResult,
@@ -44,6 +45,7 @@ import {
   type MockJob,
   type MockState,
 } from './fixtures.ts';
+import { pluginsOutsideBuild } from '../src/lib/plugins.ts';
 import { installedManagerVersion, managerUpdateInfo, syncManagerOverview } from './manager-update.ts';
 import { round3ServersRoutes } from './round3-servers.ts';
 import { applyRound3CaddySettings, managedNodeGuard, round3SettingsRoutes, stripRound3Secrets } from './round3-settings.ts';
@@ -492,6 +494,14 @@ function jobSnapshot(j: MockJob) {
 }
 
 // ---------------------------------------------------------------- routes
+
+/** Older than, equal to or newer than the supported version. */
+function syncCaddyVersion(b: BinaryOverview) {
+  const key = (v: string) => v.replace(/^v/, '').split('.').map((n) => n.padStart(4, '0')).join('.');
+  const installed = b.installed?.version;
+  b.versionMismatch = !!installed && installed !== b.pinned.version;
+  b.updateAvailable = !!installed && key(installed) < key(b.pinned.version);
+}
 
 const routes: [string, string, Handler][] = [
   ['GET', '/api/health', (_c, s) => {
@@ -1216,22 +1226,20 @@ const routes: [string, string, Handler][] = [
     currentUser(s);
     return ok(s.binary);
   }],
-  ['POST', '/api/caddy/binary/check', (_c, s) => {
-    requireRole(s, 'operator');
-    s.binary.lastCheckedAt = iso();
-    s.binarySettings.lastCheckedAt = iso();
-    return ok(s.binary);
-  }],
   ['POST', '/api/caddy/binary/install', (c, s) => {
     requireRole(s, 'admin');
     if (s.jobs.some((j) => j.kind === 'caddy-install' && j.state === 'running')) throw new HttpError(409, 'Conflict', 'An installation is already running.');
-    const version = (c.body as { version?: string }).version ?? s.binary.latest?.version ?? 'v2.11.4';
+    const version = s.binary.pinned.version;
+    const asked = (c.body as { version?: string } | undefined)?.version;
+    if (asked && asked !== version) throw new HttpError(400, 'Invalid request', `This version of Caddy Proxy Manager only installs Caddy ${version}.`);
     const plugins = [...s.binarySettings.plugins];
+    const outside = pluginsOutsideBuild(s.binary, plugins);
+    if (outside.length) throw new HttpError(409, 'Conflict', `The tested Caddy build does not contain ${outside.join(', ')}. Upload a Caddy built with it.`);
     const job = startJob(s, 'caddy-install', `Install Caddy ${version}`, JOB_STEPS(version, plugins), () => {
       s.binary.previousVersion = s.binary.installed?.version;
       s.binary.canRollback = !!s.binary.installed;
-      s.binary.installed = { ...(s.binary.installed ?? { path: s.status.binaryPath }), version, installedAt: iso(), plugins, modules: [...BASE_MODULES, ...plugins.flatMap(modulesOf)] };
-      s.binary.updateAvailable = version !== s.binary.latest?.version;
+      s.binary.installed = { ...(s.binary.installed ?? { path: s.status.binaryPath }), version, installedAt: iso(), plugins: plugins.length ? [...s.binary.bundledPlugins] : [], modules: [...BASE_MODULES, ...(plugins.length ? s.binary.bundledPlugins.flatMap(modulesOf) : [])] };
+      syncCaddyVersion(s.binary);
       s.binary.pluginsOutOfSync = false;
       s.status = { ...s.status, binaryInstalled: true, version, state: 'running', adminReachable: true, startedAt: iso() };
       audit(s, 'installed', 'caddy', version);
@@ -1246,7 +1254,7 @@ const routes: [string, string, Handler][] = [
     if (!/\.(exe|zip|tar\.gz)$/i.test(file)) throw new HttpError(400, 'Invalid request', `${file} is not caddy.exe or a release archive.`, { file: ['Upload caddy.exe, a .zip or a .tar.gz release archive.'] });
     if (f.sha512 && f.sha512.startsWith('00')) throw new HttpError(400, 'Invalid request', 'Checksum mismatch.', { sha512: [`SHA-512 of ${file} does not match the value you entered.`] });
     if (s.jobs.some((j) => j.kind.startsWith('caddy-') && j.state === 'running')) throw new HttpError(409, 'Conflict', 'Another Caddy installation job is running.');
-    const version = /v?(\d+\.\d+\.\d+)/.exec(file)?.[1] ? `v${/v?(\d+\.\d+\.\d+)/.exec(file)![1]}` : 'v2.11.4';
+    const version = /v?(\d+\.\d+\.\d+)/.exec(file)?.[1] ? `v${/v?(\d+\.\d+\.\d+)/.exec(file)![1]}` : 'v2.11.9';
     const job = startJob(s, 'caddy-upload', `Install uploaded ${file}`, [
       `Received ${file} (uploaded by ${currentUser(s).name})`,
       f.sha512 ? 'SHA-512 checksum matches the value provided' : 'No checksum provided — skipping checksum verification',
@@ -1256,7 +1264,7 @@ const routes: [string, string, Handler][] = [
       s.binary.previousVersion = s.binary.installed?.version;
       s.binary.canRollback = true;
       s.binary.installed = { ...(s.binary.installed ?? { path: s.status.binaryPath, modules: BASE_MODULES, plugins: [] }), version, installedAt: iso() };
-      s.binary.updateAvailable = version !== s.binary.latest?.version;
+      syncCaddyVersion(s.binary);
       s.status = { ...s.status, binaryInstalled: true, version, state: 'running', adminReachable: true, startedAt: iso() };
       audit(s, 'installed', 'caddy', version, `Offline upload: ${file}`);
     });
@@ -1278,7 +1286,7 @@ const routes: [string, string, Handler][] = [
     ], () => {
       s.binary.previousVersion = current;
       s.binary.installed = { ...(s.binary.installed ?? { path: s.status.binaryPath, modules: BASE_MODULES, plugins: [] }), version: target, installedAt: iso() };
-      s.binary.updateAvailable = target !== s.binary.latest?.version;
+      syncCaddyVersion(s.binary);
       s.status = { ...s.status, version: target, state: 'running', adminReachable: true, startedAt: iso() };
       audit(s, 'rolledBack', 'caddy', target);
     });
@@ -1293,7 +1301,9 @@ const routes: [string, string, Handler][] = [
     const { plugins } = c.body as { plugins: string[] };
     s.binarySettings.plugins = plugins;
     s.binary.desiredPlugins = plugins;
-    s.binary.pluginsOutOfSync = plugins.slice().sort().join('|') !== (s.binary.installed?.plugins ?? []).slice().sort().join('|');
+    const have = s.binary.installed?.plugins ?? [];
+    s.binary.pluginsNeedingUpload = pluginsOutsideBuild(s.binary, plugins);
+    s.binary.pluginsOutOfSync = plugins.length === 0 ? have.length > 0 : plugins.some((p) => !have.includes(p));
     audit(s, 'updated', 'plugins', plugins.join(', ') || 'none');
     return ok(s.binary);
   }],
@@ -1410,6 +1420,15 @@ function send(res: ServerResponse, r: NonNullable<Result>) {
 
 export function mockApi(): Plugin {
   const state = createState();
+  // MOCK_CADDY: older (default), supported, newer (an untested upload), noBuild (a manager without a published plugin build).
+  const caddy = process.env.MOCK_CADDY;
+  if (caddy === 'supported' || caddy === 'newer') {
+    const version = caddy === 'newer' ? 'v2.12.0' : state.binary.pinned.version;
+    if (state.binary.installed) state.binary.installed.version = version;
+    state.status.version = version;
+    syncCaddyVersion(state.binary);
+  }
+  if (caddy === 'noBuild') state.binary.pluginBuildAvailable = false;
   syncManagerOverview(state.binary, managerUpdateInfo(state.binarySettings, state.managerCheckedAt));
   const latency = Number(process.env.MOCK_LATENCY ?? 180);
   return {

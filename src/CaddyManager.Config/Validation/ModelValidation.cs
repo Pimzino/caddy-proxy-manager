@@ -506,7 +506,7 @@ public static partial class ModelValidation
                     if (!IsHostPort(s.RedisAddresses[i])) v.Add($"redisAddresses[{i}]", $"'{s.RedisAddresses[i]}' is not host:port (e.g. redis.corp.local:6379).");
                 if (s.RedisDb < 0) v.Add("redisDb", "The Redis database index cannot be negative.");
                 if (modules is not null && !modules.Contains(CaddyConfigGenerator.RedisStorageModule, StringComparer.Ordinal))
-                    v.Add("storageBackend", $"The installed Caddy binary does not include Redis storage. Add the plugin '{CaddyConfigGenerator.RedisStoragePlugin}' under Caddy > Plugins and rebuild Caddy first.");
+                    v.Add("storageBackend", $"The installed Caddy binary does not include Redis storage. Add the plugin '{CaddyConfigGenerator.RedisStoragePlugin}' under Caddy > Plugins and install it first.");
                 break;
             case StorageBackend.Custom:
                 var custom = CaddyJson.ParseObject(plain.StorageJson, out var customError);
@@ -521,8 +521,8 @@ public static partial class ModelValidation
                         v.Add("storageJson", $"'{module}' is not a storage module name (the part after caddy.storage.).");
                     else if (modules is not null && !modules.Contains("caddy.storage." + module, StringComparer.Ordinal))
                         v.Add("storageBackend", StoragePlugins.TryGetValue(module, out var plugin)
-                            ? $"The installed Caddy binary does not include the storage module 'caddy.storage.{module}'. Add the plugin '{plugin}' under Caddy > Plugins and rebuild Caddy first."
-                            : $"The installed Caddy binary does not include the storage module 'caddy.storage.{module}'. Add the plugin that provides it under Caddy > Plugins and rebuild Caddy first.");
+                            ? $"The installed Caddy binary does not include the storage module 'caddy.storage.{module}'. Add the plugin '{plugin}' under Caddy > Plugins and install it first."
+                            : $"The installed Caddy binary does not include the storage module 'caddy.storage.{module}'. Add the plugin that provides it under Caddy > Plugins and install it first.");
                 }
                 break;
         }
@@ -538,8 +538,8 @@ public static partial class ModelValidation
         if (modules.Contains(module, StringComparer.Ordinal)) return null;
         var plugin = DnsProviders.DnsProviderCatalog.Find(name)?.Package;
         return plugin is not null
-            ? $"The installed Caddy binary does not include {module}. Add the plugin {plugin} under Caddy > Plugins and rebuild Caddy first (Settings > Caddy offers this), then save again."
-            : $"The installed Caddy binary does not include {module}. Add the plugin that provides it under Caddy > Plugins and rebuild Caddy first, then save again.";
+            ? $"The installed Caddy binary does not include {module}. Add the plugin {plugin} under Caddy > Plugins and install it first (Settings > Caddy offers this), then save again."
+            : $"The installed Caddy binary does not include {module}. Add the plugin that provides it under Caddy > Plugins and install it first, then save again.";
     }
 
     /// <summary>host:port with a valid host (IPv6 in brackets) and port.</summary>

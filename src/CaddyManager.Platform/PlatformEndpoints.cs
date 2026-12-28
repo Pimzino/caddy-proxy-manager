@@ -67,27 +67,12 @@ internal static partial class PlatformEndpoints
 
         g.MapGet("/binary", (ICaddyBinaryManager bin, CancellationToken ct) => bin.GetOverviewAsync(ct));
 
-        g.MapPost("/binary/check", async (ICaddyBinaryManager bin, IAuditLog audit, CancellationToken ct) =>
-        {
-            ReleaseInfo? latest;
-            try
-            {
-                latest = await bin.GetLatestAsync(force: true, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                return Results.Problem(title: "Update check failed", detail: ex.Message, statusCode: StatusCodes.Status502BadGateway);
-            }
-            audit.Record("checked-updates", "caddyBinary", details: $"Latest release: {latest?.Version ?? "unknown"}");
-            return Results.Ok(await bin.GetOverviewAsync(ct));
-        }).RequireAuthorization(Policies.Operator);
-
         g.MapPost("/binary/install", (CaddyInstallRequest? body, ICaddyBinaryManager bin, IAuditLog audit) =>
         {
             try
             {
                 var job = bin.StartInstallOrUpdate(string.IsNullOrWhiteSpace(body?.Version) ? null : body.Version.Trim());
-                audit.Record("install-started", "caddyBinary", job.Id, body?.Version ?? "latest", job.Title);
+                audit.Record("install-started", "caddyBinary", job.Id, CaddyVersion.Tested, job.Title);
                 return Results.Ok(job);
             }
             catch (ArgumentException ex)
@@ -244,7 +229,7 @@ internal static partial class PlatformEndpoints
 
             store.SaveSettings(updated!);
             audit.Record("updated", "settings", "binary", "Caddy binary & updates",
-                $"autoCheck={updated!.AutoCheckUpdates}, interval={updated.CheckIntervalHours}h, autoInstall={updated.AutoInstallUpdates}, " +
+                $"autoCheck={updated!.AutoCheckUpdates}, interval={updated.CheckIntervalHours}h, " +
                 $"proxy={(updated.OutboundProxy is null ? "none" : OutboundHttp.RedactProxy(updated.OutboundProxy))}, " +
                 $"proxyCaddyTraffic={updated.ProxyCaddyTraffic}, noProxy={updated.NoProxy}, " +
                 $"checkManagerUpdates={updated.CheckManagerUpdates}, " +
@@ -290,14 +275,12 @@ internal static partial class PlatformEndpoints
             Plugins = plugins,
             AutoCheckUpdates = body.AutoCheckUpdates,
             CheckIntervalHours = body.CheckIntervalHours,
-            AutoInstallUpdates = body.AutoInstallUpdates,
             OutboundProxy = proxy,
             ProxyCaddyTraffic = body.ProxyCaddyTraffic,
             NoProxy = noProxy,
             CheckManagerUpdates = body.CheckManagerUpdates,
             ManagerReleaseRepo = repo, // null = the official repository
             LastCheckedAt = current.LastCheckedAt,           // server-managed
-            LatestKnownVersion = current.LatestKnownVersion, // server-managed
         }, null);
     }
 
@@ -310,9 +293,7 @@ internal static partial class PlatformEndpoints
         Plugins = s.Plugins,
         AutoCheckUpdates = s.AutoCheckUpdates,
         CheckIntervalHours = s.CheckIntervalHours,
-        AutoInstallUpdates = s.AutoInstallUpdates,
         LastCheckedAt = s.LastCheckedAt,
-        LatestKnownVersion = s.LatestKnownVersion,
         OutboundProxy = string.IsNullOrEmpty(s.OutboundProxy) ? s.OutboundProxy : OutboundHttp.RedactProxy(s.OutboundProxy),
         ProxyCaddyTraffic = s.ProxyCaddyTraffic,
         NoProxy = s.NoProxy,

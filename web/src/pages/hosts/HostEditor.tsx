@@ -602,7 +602,7 @@ function NtlmField({ checked, onChange, error }: { checked: boolean; onChange: (
       {checked && missing && (
         <Callout tone="warning" title="The NTLM transport is not available">
           The installed Caddy binary does not contain the module <span className="mono">{NTLM_MODULE}</span>, so Caddy cannot load
-          this setting. Add <span className="mono">{NTLM_PLUGIN}</span> on the Plugins page and rebuild Caddy before saving.
+          this setting. Add <span className="mono">{NTLM_PLUGIN}</span> on the Plugins page and install it before saving.
         </Callout>
       )}
       {error && (

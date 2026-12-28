@@ -202,10 +202,7 @@ public sealed class BinarySettings : ISettingsDocument
     public List<string> Plugins { get; set; } = new();
     public bool AutoCheckUpdates { get; set; } = true;
     public int CheckIntervalHours { get; set; } = 12;
-    /// <summary>Install updates automatically (off by default — sysadmins decide).</summary>
-    public bool AutoInstallUpdates { get; set; }
     public DateTime? LastCheckedAt { get; set; }
-    public string? LatestKnownVersion { get; set; }
     /// <summary>Optional HTTP proxy for outbound downloads (e.g. http://proxy:8080).</summary>
     public string? OutboundProxy { get; set; }
     /// <summary>Also give Caddy the proxy (HTTPS_PROXY/HTTP_PROXY in the Caddy service environment) so ACME works behind a corporate proxy.</summary>

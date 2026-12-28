@@ -127,6 +127,17 @@ public static partial class CaddyOutputParser
     }
 
     /// <summary>
+    /// Which Caddy a manager release brings, from the marker the release workflow writes into the notes:
+    /// "&lt;!-- caddy:v2.11.10 --&gt;", or "&lt;!-- caddy:v2.11.10 security --&gt;" when it fixes vulnerabilities in Caddy.
+    /// Null for releases without a marker (before Caddy was pinned).
+    /// </summary>
+    public static (string Version, bool SecurityFixes)? CaddyOfManagerRelease(string? notes) =>
+        ManagerReleaseCaddy().Match(notes ?? "") is { Success: true } m ? (m.Groups["v"].Value, m.Groups["s"].Success) : null;
+
+    [GeneratedRegex(@"<!-- caddy:(?<v>v\d+\.\d+\.\d+)(?<s> security)? -->")]
+    private static partial Regex ManagerReleaseCaddy();
+
+    /// <summary>
     /// Parses a GitHub release list (api.github.com/repos/{o}/{r}/releases), in the order GitHub returned it.
     /// Drafts and pre-releases are skipped, as are entries without a tag.
     /// </summary>

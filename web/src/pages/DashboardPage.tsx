@@ -173,17 +173,18 @@ function DashboardBody({ d }: { d: Dashboard }) {
           </p>
         </StatCard>
 
-        <StatCard icon={<ArrowUpCircle size={14} />} title="Caddy version" to="/caddy/service" tone={d.binary.updateAvailable ? 'info' : d.binary.installed ? 'success' : 'neutral'}>
+        <StatCard icon={<ArrowUpCircle size={14} />} title="Caddy version" to="/caddy/service" tone={d.binary.updateAvailable ? 'info' : d.binary.versionMismatch ? 'warning' : d.binary.installed ? 'success' : 'neutral'}>
           <p className="mono text-lg font-medium text-fg tabular-nums">{d.binary.installed?.version ?? 'Not installed'}</p>
           <p className="mt-1 text-sm text-fg-subtle">
-            {d.binary.updateAvailable && d.binary.latest ? (
-              <span className="font-medium text-accent-text">Update available: {d.binary.latest.version}</span>
-            ) : d.binary.latest ? (
-              'Up to date'
+            {d.binary.updateAvailable ? (
+              <span className="font-medium text-accent-text">Update available: {d.binary.pinned.version}</span>
+            ) : d.binary.versionMismatch ? (
+              <span className="font-medium text-warning">Untested: this manager supports {d.binary.pinned.version}</span>
+            ) : d.binary.installed ? (
+              'Supported version'
             ) : (
-              'Latest version unknown'
+              `Supported version: ${d.binary.pinned.version}`
             )}
-            {d.binary.lastCheckedAt && ` · checked ${formatRelative(d.binary.lastCheckedAt, now)}`}
           </p>
         </StatCard>
 

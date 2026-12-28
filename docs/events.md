@@ -109,10 +109,10 @@ The **Alert rule** column names the switch in **Administration › Notifications
 
 | Event | Severity | When it is raised | When it recovers | Alert rule |
 |---|---|---|---|---|
-| Caddy X is available (installed: Y) | Info | The update check finds a newer Caddy release. Raised once per version. | — | Caddy update available |
-| Caddy Proxy Manager X is available (installed: Y) | Info | The update check finds a newer Caddy Proxy Manager release. Raised once per version. | — | Caddy update available |
+| Caddy Proxy Manager X is available (installed: Y) | Info; Warning when it brings security fixes in Caddy | The update check finds a newer Caddy Proxy Manager release. Raised once per version. | — | Updates |
+| Caddy was not updated from X to Y | Warning | After a manager update, Caddy has or needs a plugin that is not in the tested build, so you must upload a Caddy you built. | — | Updates |
 | Caddy updated from X to Y / Caddy X installed / Caddy rolled back … | Info | A Caddy install, update or rollback finished. | — | none |
-| Caddy update to X failed and was rolled back … / Installing Caddy failed … | Error | An install, update or rollback failed. The previous version was kept or restored. | — | Caddy update available |
+| Caddy update to X failed and was rolled back … / Installing Caddy failed … | Error | An install, update or rollback failed. The previous version was kept or restored. | — | Updates |
 | Caddy is down after a failed update and rollback | Error | Neither the new nor the previous Caddy version would start. | With the Caddy-down event above. | Caddy is down |
 
 ### Readiness

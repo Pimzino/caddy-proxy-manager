@@ -10,7 +10,12 @@
   <ItemGroup>
     <ProjectReference Include="..\CaddyManager.Core\CaddyManager.Core.csproj" />
   </ItemGroup>
+  <!-- Manifest of the published Caddy build with plugins (build.ps1 -CaddyPluginBuild); development builds have none. -->
+  <ItemGroup Condition="'$(CaddyPluginBuildManifest)' != ''">
+    <EmbeddedResource Include="$(CaddyPluginBuildManifest)" LogicalName="caddy-plugin-build.json" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CaddyManager.Platform.Tests" />
+    <InternalsVisibleTo Include="CaddyManager.Cluster.Tests" />
   </ItemGroup>
 </Project>

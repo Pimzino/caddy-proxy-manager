@@ -149,8 +149,8 @@ export default function StreamsPage() {
             </Link>
           }
         >
-          Streams are saved but not applied until Caddy is rebuilt with <span className="mono text-fg">{support.data?.plugin}</span>.
-          Add it on the Plugins page and choose “Rebuild &amp; install”.
+          Streams are saved but not applied until the installed Caddy includes <span className="mono text-fg">{support.data?.plugin}</span>.
+          Add it on the Plugins page and choose “Save &amp; install”.
         </Callout>
       )}
       <Card>

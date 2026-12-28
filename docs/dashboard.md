@@ -32,7 +32,7 @@ Some notices appear above the cards only when they apply:
 | Card | Shows | Opens |
 |---|---|---|
 | Caddy service | Whether Caddy is running. When it is running, how long it has been up. Also shows **admin API reachable** when the manager can reach Caddy's admin API. | **Caddy › Service & Updates** |
-| Caddy version | The installed Caddy version, and whether an update is available, it is **Up to date**, or the latest version is unknown. Also shows when the manager last checked. | **Caddy › Service & Updates** |
+| Caddy version | The installed Caddy version, and whether it is the **Supported version**, an update to the supported version is available, or it is untested with this manager. | **Caddy › Service & Updates** |
 | Sites | Total number of hosts, and streams when you have any. A second line breaks the hosts down by kind (proxy, redirect, static, response) and counts disabled hosts. | **Proxy Hosts** |
 | Certificates | Number of certificates, how many are expiring soon, and the number of access lists. | **Certificates** |
 | Server readiness | Pass, warn and fail counts of the last readiness run, and when it ran. **Not checked yet** until the checks have run once. | **Readiness** |

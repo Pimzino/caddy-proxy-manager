@@ -230,14 +230,15 @@ internal static class ClusterEndpoints
             {
                 JobInfo job;
                 try { job = sp.GetRequiredService<ICaddyBinaryManager>().StartInstallOrUpdate(version); }
+                catch (ArgumentException ex) { return ApiResults.BadRequest(ex.Message.Split(" (Parameter")[0]); }
                 catch (InvalidOperationException ex) { return ApiResults.Conflict(ex.Message); }
-                audit.Record("install", "caddyBinary", null, version ?? "latest", "Caddy install/update started");
+                audit.Record("install", "caddyBinary", job.Id, job.Title, "Caddy install/update started");
                 return Results.Ok(job);
             }
             return await OnNode(cluster, id, async node =>
             {
                 var job = await client.CallAsync<JobInfo>(node, "caddy.update", new { version }, cluster.Options.QueryTimeout);
-                audit.Record("caddyUpdate", "server", id, node.Name, $"Caddy {version ?? "latest"} install started on the node (job {job?.Id})");
+                audit.Record("caddyUpdate", "server", id, node.Name, $"{job?.Title ?? "Caddy install"} started on the node (job {job?.Id})");
                 return Results.Ok(job);
             });
         }).RequireAuthorization(Policies.Admin);
