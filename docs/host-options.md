@@ -192,16 +192,18 @@ With **Access log** on, **Log level by path** sets the level of the log entries 
 
 ### Idle timeouts
 
-A host can have its own idle timeouts, for example a longer upload timeout for a backup target, or a shorter one for a public API.
+The section **Idle timeouts and transfer limits** gives a host its own limits, for example a longer upload timeout for a backup target, or a shorter one for a public API.
 
 | Field | Default | Description |
 |---|---|---|
 | Upload idle timeout (seconds) | empty | How long a request body may stop arriving before Caddy aborts the request. `1` to `3600`. |
 | Download idle timeout (seconds) | empty | How long a client may stop reading a response before Caddy aborts it. `1` to `3600`. |
+| Minimum upload rate (bytes/s) | empty | An upload that is slower than this on average is aborted. `0` means no minimum for this host. |
+| Minimum download rate (bytes/s) | empty | A response that the client reads slower than this on average is aborted. `0` means no minimum for this host. |
+| Largest write (KiB) | empty | How much Caddy sends to a client in one go. `1` to `16384`. |
 
-- An empty field uses the value from **Settings › Caddy › Request limits and headers**, which is 60 seconds unless you changed it. The field shows that value in grey. See [Caddy settings](caddy-settings.md#idle-timeouts).
-- A value here replaces the global timeout for this host. It can be shorter or longer.
-- The minimum transfer rates from **Settings › Caddy** still apply to the host.
+- An empty field uses the value from **Settings › Caddy › Request limits and headers**, which is 60 seconds for the timeouts, no minimum rate and 64 KiB unless you changed it. The field shows that value in grey. See [Caddy settings](caddy-settings.md#idle-timeouts).
+- A value here replaces the global one for this host. It can be lower or higher.
 - The fields need Caddy `v2.11.6` or later. With an older Caddy they are not applied, and saving shows a warning.
 
 ### Custom Caddy routes
@@ -213,6 +215,7 @@ A host can have its own idle timeouts, for example a longer upload timeout for a
 
 - The routes run after the access list, **Block common exploits**, the response headers and compression, and before the host's own handler (proxy, redirect, files or fixed response). A route that answers the request ends it.
 - Invalid routes make Caddy reject the whole configuration. The change is then not saved. See [When Caddy rejects the configuration](#when-caddy-rejects-the-configuration).
+- Since Caddy `v2.11.6`, the `request_body` handler no longer has `read_timeout` and `write_timeout`. Saving routes that set them is refused. Use the host's [idle timeouts](#idle-timeouts), or a `timeouts` handler in the route.
 - A `reverse_proxy` in the routes may not target the Caddy admin API on this server.
 - Caddy drops client request headers whose names contain an underscore or a dot, so a route that matches such a header never matches. Saving shows a warning, unless the header is listed in **Request headers to keep** under [Settings › Caddy](caddy-settings.md#request-headers-to-keep).
 

@@ -88,6 +88,12 @@ public static partial class ModelValidation
             v.Add("readIdleTimeoutSeconds", $"Enter 1 to {CaddyConfigGenerator.MaxIdleTimeoutSeconds} seconds, or leave empty to use the value from Settings > Caddy.");
         if (h.WriteIdleTimeoutSeconds is int hostWriteIdle && hostWriteIdle is < 1 or > CaddyConfigGenerator.MaxIdleTimeoutSeconds)
             v.Add("writeIdleTimeoutSeconds", $"Enter 1 to {CaddyConfigGenerator.MaxIdleTimeoutSeconds} seconds, or leave empty to use the value from Settings > Caddy.");
+        if (h.ReadMinRateBytes is < 0 or > CaddyConfigGenerator.MaxMinRateBytes)
+            v.Add("readMinRateBytes", HostRateError);
+        if (h.WriteMinRateBytes is < 0 or > CaddyConfigGenerator.MaxMinRateBytes)
+            v.Add("writeMinRateBytes", HostRateError);
+        if (h.MaxWriteChunkKb is < 1 or > CaddyConfigGenerator.MaxWriteChunkKb)
+            v.Add("maxWriteChunkKb", $"Enter 1 to {CaddyConfigGenerator.MaxWriteChunkKb} KiB, or leave empty to use the value from Settings > Caddy.");
         if (h.AccessLogLevels.Count > CaddyConfigGenerator.MaxAccessLogLevelRules)
             v.Add("accessLogLevels", $"At most {CaddyConfigGenerator.MaxAccessLogLevelRules} log level rules per host.");
         var levelPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -185,6 +191,9 @@ public static partial class ModelValidation
             {
                 if (JsonNode.Parse(h.AdvancedRoutesJson) is not JsonArray arr) v.Add("advancedRoutesJson", "Advanced routes must be a JSON array of Caddy route objects.");
                 else if (arr.Any(x => x is not JsonObject)) v.Add("advancedRoutesJson", "Every entry of the advanced routes array must be a JSON object (a Caddy route).");
+                // The "timeouts" handler exists exactly in the releases that removed these fields.
+                else if (modules?.Contains("http.handlers.timeouts") == true && UsesRemovedBodyTimeouts(arr))
+                    v.Add("advancedRoutesJson", "Caddy v2.11.6 removed read_timeout and write_timeout from the request_body handler. Use the host's idle timeouts instead, or a \"timeouts\" handler in the route.");
             }
             catch (JsonException ex)
             {
@@ -192,6 +201,22 @@ public static partial class ModelValidation
             }
         }
     }
+
+    private static readonly string HostRateError =
+        $"Enter 1 to {CaddyConfigGenerator.MaxMinRateBytes} bytes per second, 0 for no minimum on this host, or leave empty to use the value from Settings > Caddy.";
+
+    /// <summary>
+    /// True when a request_body handler sets read_timeout or write_timeout: Caddy v2.11.6 moved them to the "timeouts"
+    /// handler and rejects the whole configuration for them ("unknown field").
+    /// https://github.com/caddyserver/caddy/pull/7913
+    /// </summary>
+    private static bool UsesRemovedBodyTimeouts(JsonNode? node) => node switch
+    {
+        JsonObject o => (o["handler"] is JsonValue h && h.GetValueKind() == JsonValueKind.String && h.GetValue<string>() == "request_body"
+                         && (o.ContainsKey("read_timeout") || o.ContainsKey("write_timeout"))) || o.Any(p => UsesRemovedBodyTimeouts(p.Value)),
+        JsonArray a => a.Any(UsesRemovedBodyTimeouts),
+        _ => false,
+    };
 
     /// <summary>409 when an enabled host already serves one of the domains.</summary>
     public static IResult? DomainConflict(SiteHost h, IStore store)
@@ -336,6 +361,11 @@ public static partial class ModelValidation
             v.Add("readMinRateBytes", $"Enter 1 to {CaddyConfigGenerator.MaxMinRateBytes} bytes per second, or leave empty for no minimum.");
         if (s.WriteMinRateBytes is int writeRate && writeRate is < 1 or > CaddyConfigGenerator.MaxMinRateBytes)
             v.Add("writeMinRateBytes", $"Enter 1 to {CaddyConfigGenerator.MaxMinRateBytes} bytes per second, or leave empty for no minimum.");
+        if (s.MaxWriteChunkKb is < 1 or > CaddyConfigGenerator.MaxWriteChunkKb)
+            v.Add("maxWriteChunkKb", $"Enter 1 to {CaddyConfigGenerator.MaxWriteChunkKb} KiB, or leave empty for Caddy's default (64 KiB).");
+        for (var i = 0; i < s.CertificateNames.Count; i++)
+            if (!NetUtil.IsValidDomain(s.CertificateNames[i]))
+                v.Add($"certificateNames[{i}]", $"'{s.CertificateNames[i]}' is not a valid name (letters, digits, hyphens; a leading '*.' wildcard is allowed).");
         if (s.AccessLogRollDays is int rollDays && rollDays is < 1 or > CaddyConfigGenerator.MaxAccessLogRollDays)
             v.Add("accessLogRollDays", $"Enter 1 to {CaddyConfigGenerator.MaxAccessLogRollDays} days, or leave empty to rotate by size only.");
         for (var i = 0; i < s.AccessLogHashedCookies.Count; i++)

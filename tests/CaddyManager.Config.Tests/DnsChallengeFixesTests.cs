@@ -23,7 +23,7 @@ public sealed class DnsChallengeFixesTests
         problem["errors"]?[field]?.AsArray().Select(x => x!.GetValue<string>()).ToArray() ?? [];
 
     /// <summary>Only GetInstalledAsync is used by the Config module's plugin checks.</summary>
-    private sealed class Binary(params string[] modules) : ICaddyBinaryManager
+    internal sealed class Binary(params string[] modules) : ICaddyBinaryManager
     {
         public Task<InstalledBinary?> GetInstalledAsync(CancellationToken ct = default) =>
             Task.FromResult<InstalledBinary?>(new InstalledBinary { Version = "v2.11.4", Path = "caddy", Modules = ["http", "tls", .. modules] });
