@@ -20,6 +20,11 @@ public sealed record BundleSnapshot(JsonObject Bundle, string Revision, List<str
 public static class ClusterBundle
 {
     public const int Version = 1;
+    /// <summary>
+    /// Bundles with a sign-in service or client certificates: a node that does not know those fields would ignore them and
+    /// serve the sites openly, so it has to refuse the bundle.
+    /// </summary>
+    public const int ProtectedVersion = 2;
     private const string ProtectedSuffix = "Protected";
 
     /// <summary>CaddySettings secrets (string properties named *Protected) — re-protected on the node with its own ISecretProtector.</summary>
@@ -55,12 +60,13 @@ public static class ClusterBundle
                 return null;
             }
         }
+        var lists = store.Col<AccessList>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal).ToList();
         var bundle = new JsonObject
         {
-            ["v"] = Version,
+            ["v"] = lists.Any(l => l.SignIn is not null || l.AllowClientCertificate) || hosts.Any(h => h.ClientCertificates is not null) ? ProtectedVersion : Version,
             ["hosts"] = Array(hosts, o),
             ["streams"] = Array(store.Col<StreamHost>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
-            ["accessLists"] = Array(store.Col<AccessList>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
+            ["accessLists"] = Array(lists, o),
         };
 
         var certs = new JsonArray();
@@ -196,7 +202,7 @@ internal sealed class BundleContent
     public static BundleContent Parse(JsonObject bundle)
     {
         var o = JsonDefaults.Storage;
-        if (bundle["v"]?.GetValue<int>() != ClusterBundle.Version)
+        if (bundle["v"]?.GetValue<int>() is not (ClusterBundle.Version or ClusterBundle.ProtectedVersion))
             throw new InvalidDataException("The configuration bundle has an unsupported version; update Caddy Proxy Manager on this server.");
         return new BundleContent
         {

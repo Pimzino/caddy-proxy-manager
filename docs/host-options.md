@@ -72,6 +72,35 @@ The TLS tab chooses the certificate and how HTTP and HTTPS behave.
 
 When hosts have different TLS options, turn on **Require the same name in TLS and HTTP**. See [More Caddy options](caddy-options.md#tls).
 
+### Client certificates
+
+**Client certificates** is collapsed and off by default. With it, visitors identify themselves with a certificate that is
+installed on their device (mutual TLS).
+
+| Certificate of the visitor | Who gets in |
+|---|---|
+| Not asked for | Everybody. |
+| Required | Only visitors with a trusted certificate. Others cannot open a connection. |
+| Optional | Everybody, but a certificate that is not trusted is refused. Use it with an access list. See [Login options](access-lists.md#login-options). |
+| Any certificate, Ask only | Not a protection: Caddy does not check who issued the certificate. |
+
+Choose what to trust with **Required** and **Optional**:
+
+| Field | Description |
+|---|---|
+| Trusted CA (PEM) | The CA that issues your visitors' certificates. Every certificate of this CA gets in, so do not use a public CA. |
+| Trusted CA from Certificates | A CA certificate from the **Certificates** page. The certificate of a site is refused. |
+| Trust Caddy's internal CA | Accepts certificates of the internal CA, including those of the sites on this server. Each server of a cluster has its own internal CA unless they share storage. |
+| Accept only these certificates (PEM) | Lets in single certificates. Together with a CA, both must fit. Alone, the certificates may be self-signed. |
+| Headers for the site | Tell the site who the visitor is, for example the subject in `X-Client-Subject`. The same headers sent by a visitor are removed. |
+
+- Caddy does not check whether a certificate was revoked. Remove a lost certificate from the pinned ones, or replace the CA.
+- If the trusted certificates are missing or cannot be read, every request gets `403`.
+- Plain HTTP has no client certificates. With **Required** and **Force HTTPS** off, requests over HTTP get `403`.
+- As soon as a host uses client certificates, **Require the same name in TLS and HTTP** is always on for all hosts, so that
+  nobody can reach the host through a connection to another one. Hosts that are opened by IP address then answer `421`.
+- A host with its own entry does not take over the setting of a wildcard host such as `*.example.com`.
+
 ### Force HTTPS
 
 **Force HTTPS** is on by default. Caddy answers `http://` requests with a permanent redirect (308) to `https://` on the same name and path. The redirect uses the **Public HTTPS port** from **Settings › Caddy** when it is set, otherwise the HTTPS port; port 443 is left out of the address.
@@ -102,7 +131,7 @@ HTTP/3 is a global setting in **Settings › Caddy**. The TLS tab shows whether 
 
 ### Access list
 
-**Access list** restricts who can reach the host, by IP address and/or user name and password. The default is **Public — no restriction**. Below the list the editor summarises the chosen list, for example "2 IP rules, 1 user, IP rules OR login". Manage lists on the [Access lists](access-lists.md) page.
+**Access list** restricts who can reach the host, by IP address, user name and password, or a [sign-in service](sign-in-services.md). The default is **Public — no restriction**. Below the list the editor summarises the chosen list, for example "2 IP rules, 1 user, IP rules OR login". Manage lists on the [Access lists](access-lists.md) page.
 
 A list that a host uses cannot be deleted. If a host ever refers to a list that no longer exists, it answers every request with `403` until you choose another list. It is never served openly by mistake.
 
@@ -260,12 +289,13 @@ Caddy's JSON reference: https://caddyserver.com/docs/json/apps/http/servers/rout
 For each request to a host, Caddy runs these steps in order:
 
 1. Access log (if on), with its log level rules.
-2. Access list.
-3. Block common exploits.
-4. Response headers and HSTS.
-5. Compression.
-6. Custom Caddy routes.
-7. The host's handler: proxy (locations first), redirect, static files or fixed response.
+2. Client certificate, if one is required.
+3. Access list, with its sign-in service.
+4. Block common exploits.
+5. Response headers and HSTS.
+6. Compression.
+7. Custom Caddy routes.
+8. The host's handler: proxy (locations first), redirect, static files or fixed response.
 
 On plain HTTP with **Force HTTPS** on, Caddy only sends the redirect to HTTPS.
 

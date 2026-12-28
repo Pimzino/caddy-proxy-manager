@@ -21,7 +21,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BinaryOverview, BinarySettings, CaddySettings, ManagerUpdateInfo, RegenerateTokenResult, ServerSummary, SiteHost, TrafficReport } from '../../src/api/types.ts';
+import type { AccessList, BinaryOverview, BinarySettings, CaddySettings, ManagerUpdateInfo, RegenerateTokenResult, ServerSummary, SiteHost, TrafficReport } from '../../src/api/types.ts';
 import { allPages, unpublishedDocs } from '../../src/docs/manifest.ts';
 import { Browser, type Page, until } from './cdp.ts';
 import { Mock, WEB } from './mock-server.ts';
@@ -632,6 +632,82 @@ async function requestLimitsScenario() {
       await until('the cleared limit', async () => (await stored()).maxRequestHeaderKb == null, 8_000);
       const s = await stored();
       return eq([s.readIdleTimeoutSeconds, s.keptRequestHeaders], [120, ['SM_USER', 'webhook_*']], 'other settings');
+    });
+  });
+}
+
+/**
+ * Sign-in services and client certificates. Ways this can fail: (1) choosing a product does not fill in what it needs, or
+ * loses the address; (2) a list with only a service cannot be saved, or its options do not reach the API; (3) a server error
+ * of a collapsed field is hidden; (4) an untouched host stores client certificates; (5) required certificates without a CA
+ * can be saved; (6) switching the feature off keeps it.
+ */
+async function signInScenario() {
+  const S = 'sign-in';
+  await scenario(S, {}, async ({ mock, page }) => {
+    const lists = () => mock.api<AccessList[]>('GET', '/api/access-lists');
+    const label = (l: string, v: string) => page.eval(`__e2e.setLabel(${js(l)}, ${js(v)}, __e2e.dialog())`);
+    const group = (title: string) => page.eval(`(() => { const d = [...__e2e.dialog().querySelectorAll('details')].find((x) => x.querySelector('summary').textContent.startsWith(${js(title)})); if (!d.open) d.querySelector('summary').click(); return true; })()`);
+    const submit = (text: string) => page.eval(`__e2e.click('button[type="submit"]', ${js(text)}, __e2e.dialog())`);
+    const closed = () => page.waitFor('the dialog to close', `!document.querySelector('[aria-modal="true"]')`, 10_000);
+    await page.goto(`${mock.base}/access-lists`, `__e2e.has('Company sign-in')`, 'the access lists');
+    await page.eval(`__e2e.click('button', 'Add access list')`);
+    await page.waitFor('the editor', `!!__e2e.dialog()`);
+    await label('Name', 'SSO');
+    await label('Service', 'authentik');
+    await label('Address', 'outpost.corp.local');
+    await label('Service', 'oAuth2Proxy');
+    await group('Login options');
+    await label('Paths without login', '/public/*\n/ping');
+    await label('Hash of new passwords', 'argon2id');
+    await submit('Create');
+    await closed();
+    await check(S, ['SIGNIN-1'], 'a product fills in its settings and keeps the address; the options reach the API', async () => {
+      const l = (await lists()).find((x) => x.name === 'SSO')!;
+      return eq(
+        [l.signIn?.host, l.signIn?.port, l.signIn?.verifyUri, l.signIn?.servicePath, l.signIn?.acceptedStatus, l.signIn?.copiedHeaders.includes('X-Authentik-Uid'), l.bypassPaths, l.hashAlgorithm],
+        ['outpost.corp.local', 4180, '/oauth2/auth', '/oauth2', 202, false, ['/public/*', '/ping'], 'argon2id'],
+        'stored list',
+      );
+    });
+    await page.eval(`__e2e.one('tr', 'Company sign-in').click()`);
+    await page.waitFor('the editor', `!!__e2e.dialog()`);
+    await label('Address', '');
+    await submit('Save');
+    await check(S, ['SIGNIN-2'], 'a service without an address is refused at the field', async () => eq(await page.eval(`__e2e.has('Enter the address of the service.')`), true, 'error'));
+    await label('Service', '');
+    await submit('Save');
+    await closed();
+    await check(S, ['SIGNIN-3'], 'choosing None removes the service', async () => eq((await lists()).find((x) => x.name === 'Company sign-in')!.signIn ?? null, null, 'stored service'));
+
+    const host = async () => (await mock.api<SiteHost[]>('GET', '/api/hosts')).find((h) => h.domains.includes('app.example.com'))!;
+    const open = async () => {
+      await page.eval(`__e2e.one('tr', 'app.example.com').click()`);
+      await page.waitFor('the host editor', `!!__e2e.dialog()`);
+      await page.eval(`__e2e.click('[role="tab"]', 'TLS', __e2e.dialog())`);
+    };
+    await page.goto(`${mock.base}/hosts/proxy`, `__e2e.has('app.example.com')`, 'the proxy hosts');
+    await open();
+    await submit('Save');
+    await closed();
+    await check(S, ['MTLS-1'], 'saving an untouched host stores no client certificates', async () => eq((await host()).clientCertificates ?? null, null, 'stored'));
+    await open();
+    await group('Client certificates');
+    await label('Certificate of the visitor', 'required');
+    await submit('Save');
+    await check(S, ['MTLS-2'], 'required certificates need something to trust', async () => {
+      await page.waitFor('the error', `__e2e.has('Choose which certificates to trust')`);
+      return eq((await host()).clientCertificates ?? null, null, 'stored');
+    });
+    await label('Trusted CA (PEM)', '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
+    await page.eval(`__e2e.click('button', 'Add header', __e2e.dialog())`);
+    await page.eval(`__e2e.set(document.querySelector('[aria-label="Header 1 name"]'), 'X-Client-Subject')`);
+    await shot(page, 'host-client-certificates');
+    await submit('Save');
+    await closed();
+    await check(S, ['MTLS-3'], 'mode, CA and header are stored', async () => {
+      const c = (await host()).clientCertificates;
+      return eq([c?.mode, c?.trustedCaPem?.startsWith('-----BEGIN'), c?.headers], ['required', true, [{ name: 'X-Client-Subject', field: 'subject' }]], 'stored');
     });
   });
 }
@@ -1635,6 +1711,7 @@ try {
   await settingsScenario();
   await requestLimitsScenario();
   await caddyOptionsScenario();
+  await signInScenario();
   await urlPatternScenario();
   await upstreamOptionsScenario();
   await logLevelsScenario();

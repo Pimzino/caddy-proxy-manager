@@ -2,10 +2,11 @@ import { useId, useMemo, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ListChecks, MoreHorizontal, Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
 import { ApiError, errorMessage } from '@/api/client';
 import { useAccessLists, useDeleteAccessList, useIsManagedNode, useSaveAccessList } from '@/api/hooks';
-import type { AccessList, AccessListInput, IpRule } from '@/api/types';
+import type { AccessList, AccessListInput, IpRule, PasswordHashing, SignInService } from '@/api/types';
 import { useAuth } from '@/auth';
 import { ReadOnlyOnNode } from '@/components/layout/ManagedNode';
 import { useFeedback } from '@/components/feedback';
+import { countSet, OptionFields, OptionGroup } from '@/components/OptionFields';
 import {
   Badge,
   Button,
@@ -16,6 +17,7 @@ import {
   EmptyState,
   Field,
   Input,
+  NumberInput,
   PageHeader,
   RadioCards,
   SearchInput,
@@ -31,7 +33,9 @@ import {
   useConfirm,
 } from '@/components/ui';
 import { formatDate, pluralize } from '@/lib/format';
-import { isValidCidr, type FieldErrors } from '@/lib/validation';
+import { applyPreset, SIGN_IN_PRESETS } from '@/lib/signIn';
+import { SIGN_IN_FIELDS, SIGN_IN_TLS_FIELDS } from '@/lib/signInFields';
+import { isValidCidr, serverFieldErrors, type FieldErrors } from '@/lib/validation';
 
 export default function AccessListsPage() {
   const { canOperate: roleCanOperate } = useAuth();
@@ -48,7 +52,7 @@ export default function AccessListsPage() {
   const filtered = useMemo(() => {
     const n = q.trim().toLowerCase();
     const all = [...(lists.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-    return n ? all.filter((l) => [l.name, ...l.rules.map((r) => r.cidr), ...l.users.map((u) => u.username)].join(' ').toLowerCase().includes(n)) : all;
+    return n ? all.filter((l) => [l.name, ...l.rules.map((r) => r.cidr), ...l.users.map((u) => u.username), l.signIn ? SIGN_IN_PRESETS[l.signIn.preset].label + ' ' + l.signIn.host : ''].join(' ').toLowerCase().includes(n)) : all;
   }, [lists.data, q]);
 
   const remove = async (l: AccessList) => {
@@ -78,7 +82,7 @@ export default function AccessListsPage() {
     <>
       <PageHeader
         title="Access Lists"
-        description="Reusable IP allow/deny rules and basic-authentication users that you attach to hosts."
+        description="Reusable IP rules, users and sign-in services that you attach to hosts."
         actions={
           managed ? (
             <ReadOnlyOnNode />
@@ -97,7 +101,7 @@ export default function AccessListsPage() {
           <span className="ml-auto text-sm text-fg-subtle">{lists.data && pluralize(lists.data.length, 'list')}</span>
         </div>
         {lists.isPending ? (
-          <TableSkeleton rows={3} cols={5} />
+          <TableSkeleton rows={3} cols={6} />
         ) : lists.isError ? (
           <div className="p-4">
             <Callout tone="danger" title="Could not load access lists">
@@ -126,6 +130,7 @@ export default function AccessListsPage() {
                 <TH>Name</TH>
                 <TH>IP rules</TH>
                 <TH>Users</TH>
+                <TH>Sign-in service</TH>
                 <TH>Mode</TH>
                 <TH>Used by</TH>
                 <TH>Updated</TH>
@@ -152,11 +157,12 @@ export default function AccessListsPage() {
                     )}
                   </TD>
                   <TD>{l.users.length === 0 ? <span className="text-fg-subtle">None</span> : l.users.length}</TD>
+                  <TD>{l.signIn ? <span title={`${l.signIn.host}:${l.signIn.port}`}>{SIGN_IN_PRESETS[l.signIn.preset].label}</span> : <span className="text-fg-subtle">None</span>}</TD>
                   <TD>
-                    {l.rules.length > 0 && l.users.length > 0 ? (
+                    {l.rules.length > 0 && (l.users.length > 0 || l.signIn) ? (
                       <Badge tone={l.satisfyAny ? 'info' : 'accent'}>{l.satisfyAny ? 'IP or login' : 'IP and login'}</Badge>
                     ) : (
-                      <Badge>{l.users.length > 0 ? 'Login' : 'IP'}</Badge>
+                      <Badge>{l.users.length > 0 || l.signIn ? 'Login' : 'IP'}</Badge>
                     )}
                   </TD>
                   <TD>{l.usedBy === 0 ? <span className="text-fg-subtle">Not used</span> : `${l.usedBy} host${l.usedBy === 1 ? '' : 's'}`}</TD>
@@ -192,7 +198,7 @@ interface UserRow {
   hasPassword: boolean;
 }
 
-function validateList(name: string, rules: IpRule[], users: UserRow[]): FieldErrors {
+function validateList(name: string, rules: IpRule[], users: UserRow[], signIn: SignInService | null): FieldErrors {
   const e: FieldErrors = {};
   if (!name.trim()) e.name = 'Enter a name.';
   rules.forEach((r, i) => {
@@ -207,7 +213,10 @@ function validateList(name: string, rules: IpRule[], users: UserRow[]): FieldErr
     seen.add(n.toLowerCase());
     if (!u.hasPassword && !u.password) e[`users.${i}.password`] = 'Set a password for the new user.';
   });
-  if (rules.length === 0 && users.length === 0) e._list = 'Add at least one IP rule or user — an empty list does not restrict anything.';
+  if (signIn && !signIn.host.trim()) e['signIn.host'] = 'Enter the address of the service.';
+  if (signIn && !(signIn.port >= 1 && signIn.port <= 65535)) e['signIn.port'] = 'Port must be 1-65535.';
+  if (signIn && !signIn.verifyUri.trim().startsWith('/')) e['signIn.verifyUri'] = "Enter the path that checks a request, starting with '/'.";
+  if (rules.length === 0 && users.length === 0 && !signIn) e._list = 'Add at least one IP rule, user or sign-in service. An empty list does not restrict anything.';
   return e;
 }
 
@@ -220,11 +229,21 @@ function AccessListEditor({ list, readOnly, onClose }: { list?: AccessList; read
   const [users, setUsers] = useState<UserRow[]>(
     (list?.users ?? []).map((u) => ({ username: u.username, password: '', hasPassword: u.hasPassword ?? true })),
   );
+  const [signIn, setSignIn] = useState<SignInService | null>(list?.signIn ?? null);
+  const [options, setOptions] = useState<LoginOptions>({
+    bypassPaths: list?.bypassPaths ?? [],
+    allowClientCertificate: list?.allowClientCertificate ?? false,
+    realm: list?.realm ?? null,
+    hashAlgorithm: list?.hashAlgorithm ?? 'bcrypt',
+    disablePasswordCache: list?.disablePasswordCache ?? false,
+  });
+  const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const save = useSaveAccessList();
   const feedback = useFeedback();
-  const errors = submitted ? validateList(name, rules, users) : {};
+  const errors: FieldErrors = submitted ? { ...serverErrors, ...validateList(name, rules, users, signIn) } : {};
+  const hasLogin = users.length > 0 || !!signIn;
 
   const updateRule = (i: number, patch: Partial<IpRule>) => setRules(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const moveRule = (i: number, dir: -1 | 1) => {
@@ -242,13 +261,18 @@ function AccessListEditor({ list, readOnly, onClose }: { list?: AccessList; read
     if (readOnly) return;
     setSubmitted(true);
     setServerError(null);
-    if (Object.keys(validateList(name, rules, users)).length) return;
+    setServerErrors({});
+    if (Object.keys(validateList(name, rules, users, signIn)).length) return;
     const body: AccessListInput = {
       name: name.trim(),
       satisfyAny,
       passAuthToUpstream: passAuth,
       rules: rules.map((r) => ({ action: r.action, cidr: r.cidr.trim() })),
       users: users.map((u) => (u.password ? { username: u.username.trim(), password: u.password } : { username: u.username.trim() })),
+      signIn,
+      ...options,
+      bypassPaths: hasLogin ? options.bypassPaths : [],
+      allowClientCertificate: options.allowClientCertificate && satisfyAny,
     };
     save.mutate(
       { id: list?.id, list: body },
@@ -259,6 +283,7 @@ function AccessListEditor({ list, readOnly, onClose }: { list?: AccessList; read
         },
         onError: (err) => {
           if (err instanceof ApiError && (err.status === 400 || err.status === 409)) {
+            if (err.errors) setServerErrors(serverFieldErrors(err.errors));
             setServerError(err.errors ? Object.values(err.errors).flat().join(' ') : err.display);
             return;
           }
@@ -376,7 +401,7 @@ function AccessListEditor({ list, readOnly, onClose }: { list?: AccessList; read
           <section className="flex flex-col gap-3 border-t border-border pt-5">
             <div>
               <h3 className="text-sm font-medium text-fg">Basic authentication users</h3>
-              <p className="mt-0.5 text-xs text-fg-subtle">Browsers prompt for these credentials. Passwords are stored as bcrypt hashes.</p>
+              <p className="mt-0.5 text-xs text-fg-subtle">Browsers prompt for these credentials. Only a hash of each password is stored.</p>
             </div>
             {users.map((u, i) => {
               const uErr = errors[`users.${i}.username`];
@@ -414,6 +439,8 @@ function AccessListEditor({ list, readOnly, onClose }: { list?: AccessList; read
             </div>
           </section>
 
+          <SignInSection value={signIn} onChange={setSignIn} errors={errors} />
+
           <section className="flex flex-col gap-4 border-t border-border pt-5">
             <h3 className="text-sm font-medium text-fg">Behaviour</h3>
             <RadioCards
@@ -422,8 +449,8 @@ function AccessListEditor({ list, readOnly, onClose }: { list?: AccessList; read
               onChange={(v) => setSatisfyAny(v === 'any')}
               disabled={readOnly}
               options={[
-                { value: 'all', label: 'Satisfy all', description: 'Client must match an Allow rule AND log in.' },
-                { value: 'any', label: 'Satisfy any', description: 'Allowed IPs get in directly; others must log in.' },
+                { value: 'all', label: 'Satisfy all', description: 'Everything in this list is needed: an allowed address AND each login.' },
+                { value: 'any', label: 'Satisfy any', description: 'Allowed IPs get in directly; others must log in in one of the ways.' },
               ]}
             />
             <SwitchField
@@ -433,9 +460,134 @@ function AccessListEditor({ list, readOnly, onClose }: { list?: AccessList; read
               onChange={setPassAuth}
               disabled={readOnly}
             />
+            <LoginOptionsGroup value={options} onChange={setOptions} errors={errors} satisfyAny={satisfyAny} hasLogin={hasLogin} hasUsers={users.length > 0} />
           </section>
         </fieldset>
       </form>
     </Dialog>
+  );
+}
+
+type LoginOptions = Pick<AccessListInput, 'bypassPaths' | 'allowClientCertificate' | 'realm' | 'hashAlgorithm' | 'disablePasswordCache'>;
+
+/** Sign-in through another service: choose the product, enter its address; the rest is filled in and collapsed. */
+function SignInSection({ value, onChange, errors }: { value: SignInService | null; onChange: (v: SignInService | null) => void; errors: FieldErrors }) {
+  const change = (key: string, v: unknown) => value && onChange({ ...value, [key]: v } as SignInService);
+  const failed = (keys: { key: string }[]) => keys.some((f) => Object.keys(errors).some((k) => k.startsWith(`signIn.${f.key}`)));
+  const values = value as unknown as Record<string, unknown>;
+  return (
+    <section className="flex flex-col gap-3 border-t border-border pt-5">
+      <div>
+        <h3 className="text-sm font-medium text-fg">Sign-in service</h3>
+        <p className="mt-0.5 text-xs text-fg-subtle">Visitors sign in through another service that you run. If it cannot be reached, nobody gets in.</p>
+      </div>
+      <Field label="Service" hint={value ? SIGN_IN_PRESETS[value.preset].hint : undefined}>
+        <Select value={value?.preset ?? ''} onChange={(e) => onChange(e.target.value ? applyPreset(e.target.value as SignInService['preset'], value) : null)}>
+          <option value="">None</option>
+          {Object.entries(SIGN_IN_PRESETS).map(([key, p]) => (
+            <option key={key} value={key}>
+              {p.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {value && (
+        <>
+          <div className="grid grid-cols-[100px_minmax(0,1fr)_110px] gap-2">
+            <Field label="Scheme">
+              <Select value={value.scheme} onChange={(e) => change('scheme', e.target.value)}>
+                <option value="http">http</option>
+                <option value="https">https</option>
+              </Select>
+            </Field>
+            <Field label="Address" required error={errors['signIn.host']}>
+              <Input mono placeholder="auth.corp.local" value={value.host} onChange={(e) => change('host', e.target.value)} />
+            </Field>
+            <Field label="Port" required error={errors['signIn.port']}>
+              <NumberInput min={1} max={65535} value={value.port} onValueChange={(v) => change('port', v)} />
+            </Field>
+          </div>
+          <OptionGroup title="How the service is asked" summary="paths, headers, sign-in page" count={0} error={failed(SIGN_IN_FIELDS)}>
+            <OptionFields fields={SIGN_IN_FIELDS} values={values} onChange={(k, v) => change(k, k === 'verifyUri' ? (v ?? '') : v)} errors={errors} prefix="signIn" />
+          </OptionGroup>
+          {value.scheme === 'https' && (
+            <OptionGroup title="HTTPS to the service" summary="trusted CA, certificate name" count={countSet(SIGN_IN_TLS_FIELDS, values)} error={failed(SIGN_IN_TLS_FIELDS)}>
+              <OptionFields fields={SIGN_IN_TLS_FIELDS} values={values} onChange={change} errors={errors} prefix="signIn" />
+            </OptionGroup>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Rarely needed options of the logins. */
+function LoginOptionsGroup({
+  value,
+  onChange,
+  errors,
+  satisfyAny,
+  hasLogin,
+  hasUsers,
+}: {
+  value: LoginOptions;
+  onChange: (v: LoginOptions) => void;
+  errors: FieldErrors;
+  satisfyAny: boolean;
+  hasLogin: boolean;
+  hasUsers: boolean;
+}) {
+  const count = (value.bypassPaths.length ? 1 : 0) + (value.allowClientCertificate ? 1 : 0) + (value.realm ? 1 : 0) + (value.hashAlgorithm === 'argon2id' ? 1 : 0) + (value.disablePasswordCache ? 1 : 0);
+  return (
+    <OptionGroup
+      title="Login options"
+      summary="paths without login, client certificates, passwords"
+      count={count}
+      error={['bypassPaths', 'allowClientCertificate', 'realm', 'hashAlgorithm'].some((f) => Object.keys(errors).some((k) => k.startsWith(f)))}
+    >
+      <OptionFields
+        fields={[
+          {
+            key: 'bypassPaths',
+            label: 'Paths without login',
+            kind: 'lines',
+            placeholder: '/public/*',
+            hint: hasLogin ? 'One per line; /public/* is everything below /public/. IP rules still apply.' : 'Only used when the list has users or a sign-in service.',
+          },
+        ]}
+        values={value as unknown as Record<string, unknown>}
+        onChange={(_, v) => onChange({ ...value, bypassPaths: v as string[] })}
+        errors={Object.fromEntries(Object.entries(errors).map(([k, m]) => [`list.${k}`, m]))}
+        prefix="list"
+      />
+      <div>
+        <SwitchField
+          label="A client certificate is enough"
+          description={satisfyAny ? 'Visitors with a checked certificate need no login. The host must ask for optional client certificates (TLS tab).' : 'Needs “Satisfy any”.'}
+          checked={value.allowClientCertificate && satisfyAny}
+          disabled={!satisfyAny}
+          onChange={(v) => onChange({ ...value, allowClientCertificate: v })}
+        />
+        {errors.allowClientCertificate && <p className="mt-1 text-xs text-danger">{errors.allowClientCertificate}</p>}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Text of the login prompt" error={errors.realm} hint="Not every browser shows it.">
+          <Input placeholder="Name of the list" value={value.realm ?? ''} onChange={(e) => onChange({ ...value, realm: e.target.value || null })} />
+        </Field>
+        <Field label="Hash of new passwords" error={errors.hashAlgorithm} hint="Passwords that are already set stay as they are.">
+          <Select value={value.hashAlgorithm} onChange={(e) => onChange({ ...value, hashAlgorithm: e.target.value as PasswordHashing })}>
+            <option value="bcrypt">bcrypt</option>
+            <option value="argon2id">argon2id (more memory)</option>
+          </Select>
+        </Field>
+      </div>
+      <SwitchField
+        label="Check the hash on every request"
+        description="By default Caddy remembers checked passwords in memory, because the check is slow on purpose."
+        checked={value.disablePasswordCache}
+        disabled={!hasUsers && !value.disablePasswordCache}
+        onChange={(v) => onChange({ ...value, disablePasswordCache: v })}
+      />
+    </OptionGroup>
   );
 }

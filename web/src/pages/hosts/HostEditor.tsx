@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { AlertTriangle, Globe, KeyRound, Lock, LockOpen, Plus, ShieldCheck, Trash2, Wand2 } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { useAccessLists, useBinaryOverview, useCaddySettings, useCertificates, useDnsProviders, useSaveHost } from '@/api/hooks';
-import type { AccessLogLevel, HeaderOp, HostKind, HostTlsOptions, ProxyLocation, SiteHost, SiteHostFields } from '@/api/types';
+import type { AccessLogLevel, ClientCertificateOptions, HeaderOp, HostKind, HostTlsOptions, ProxyLocation, SiteHost, SiteHostFields } from '@/api/types';
 import { useAuth } from '@/auth';
 import { useFeedback } from '@/components/feedback';
 import { countSet, OptionFields, OptionGroup } from '@/components/OptionFields';
@@ -27,6 +27,7 @@ import {
   useConfirm,
 } from '@/components/ui';
 import { formatDate } from '@/lib/format';
+import { CLIENT_CERTIFICATE_HEADER_FIELDS, CLIENT_CERTIFICATE_MODES, NO_CLIENT_CERTIFICATES, SIGN_IN_PRESETS } from '@/lib/signIn';
 import { isValidSiteDomain, serverFieldErrors, type FieldErrors } from '@/lib/validation';
 import { HOST_TLS_FIELDS } from '@/pages/settings/caddyOptions';
 import {
@@ -769,6 +770,7 @@ function TlsTab({ form, set, errors, locked }: { form: SiteHostFields; set: Sett
             </p>
           )}
           {form.tls !== 'none' && <HostTlsOptionsGroup form={form} set={set} errors={errors} permissionUrl={settings.data?.tls.onDemandPermissionUrl} loaded={!!settings.data} />}
+          {form.tls !== 'none' && <ClientCertificatesGroup form={form} set={set} errors={errors} />}
         </fieldset>
       </Section>
     </div>
@@ -815,6 +817,90 @@ function HostTlsOptionsGroup({ form, set, errors, permissionUrl, loaded }: { for
           {errors['tlsOptions.onDemand'] && <p className="mt-1 text-xs text-danger">{errors['tlsOptions.onDemand']}</p>}
         </div>
       )}
+    </OptionGroup>
+  );
+}
+
+/** Certificates visitors must show (mutual TLS); collapsed, off by default. */
+function ClientCertificatesGroup({ form, set, errors }: { form: SiteHostFields; set: Setter; errors: FieldErrors }) {
+  const certs = useCertificates();
+  const o = form.clientCertificates ?? null;
+  const change = (patch: Partial<ClientCertificateOptions>) => set('clientCertificates', { ...NO_CLIENT_CERTIFICATES, ...o, ...patch });
+  const checked = o?.mode === 'required' || o?.mode === 'optional';
+  const stored = (certs.data ?? []).filter((c) => c.kind === 'custom');
+  const err = (key: string) => errors[`clientCertificates.${key}`];
+  return (
+    <OptionGroup
+      title="Client certificates"
+      summary="visitors identify themselves with a certificate"
+      count={o ? 1 : 0}
+      error={Object.keys(errors).some((k) => k.startsWith('clientCertificates'))}
+    >
+      <Field label="Certificate of the visitor" error={err('mode')}>
+        <Select value={o?.mode ?? ''} onChange={(e) => (e.target.value ? change({ mode: e.target.value as ClientCertificateOptions['mode'] }) : set('clientCertificates', null))}>
+          <option value="">Not asked for</option>
+          {CLIENT_CERTIFICATE_MODES.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {o && !checked && (
+        <Callout tone="warning">Caddy does not check who issued the certificate, so anybody can make one. Do not use this mode to protect a site.</Callout>
+      )}
+      {o && checked && (
+        <>
+          <Field label="Trusted CA (PEM)" error={err('trustedCaPem')} hint="The CA that issues your visitors’ certificates. Every certificate of this CA gets in.">
+            <Textarea mono rows={4} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" value={o.trustedCaPem ?? ''} onChange={(e) => change({ trustedCaPem: e.target.value || null })} />
+          </Field>
+          <Field label="Trusted CA from Certificates" error={err('certificateId')} hint="Only CA certificates can be used, not the certificate of a site.">
+            <Select value={o.certificateId ?? ''} onChange={(e) => change({ certificateId: e.target.value || null })}>
+              <option value="">None</option>
+              {stored.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <SwitchField
+            label="Trust Caddy’s internal CA"
+            description="Everybody who has a certificate of the internal CA gets in, also with the certificate of a site on this server."
+            checked={o.trustInternalCa}
+            onChange={(v) => change({ trustInternalCa: v })}
+          />
+          <Field label="Accept only these certificates (PEM)" error={err('pinnedPem')} hint="The visitors’ own certificates, one after the other. Without a trusted CA they may be self-signed.">
+            <Textarea mono rows={4} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" value={o.pinnedPem ?? ''} onChange={(e) => change({ pinnedPem: e.target.value || null })} />
+          </Field>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium text-fg">Headers for the site</p>
+            <p className="text-xs text-fg-subtle">Tell the site who the visitor is. The same headers sent by a visitor are removed.</p>
+            {o.headers.map((h, i) => (
+              <div key={i} className="flex flex-col gap-1">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_32px] gap-2">
+                  <Input mono aria-label={`Header ${i + 1} name`} placeholder="X-Client-Subject" value={h.name} invalid={!!err(`headers.${i}.name`)} onChange={(e) => change({ headers: o.headers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                  <Select aria-label={`Header ${i + 1} value`} value={h.field} onChange={(e) => change({ headers: o.headers.map((x, j) => (j === i ? { ...x, field: e.target.value as typeof h.field } : x)) })}>
+                    {CLIENT_CERTIFICATE_HEADER_FIELDS.map((f) => (
+                      <option key={f.value} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button variant="ghost" iconOnly aria-label={`Remove header ${i + 1}`} icon={<Trash2 size={14} />} onClick={() => change({ headers: o.headers.filter((_, j) => j !== i) })} />
+                </div>
+                {err(`headers.${i}.name`) && <p className="text-xs text-danger">{err(`headers.${i}.name`)}</p>}
+              </div>
+            ))}
+            <div>
+              <Button size="sm" icon={<Plus size={14} />} onClick={() => change({ headers: [...o.headers, { name: '', field: 'subject' }] })}>
+                Add header
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+      {o && !form.forceHttps && <Callout tone="info">Plain HTTP has no client certificates. Turn on Force HTTPS, or requests over HTTP are refused when a certificate is required.</Callout>}
     </OptionGroup>
   );
 }
@@ -902,7 +988,7 @@ function AccessTab({ form, set, errors }: { form: SiteHostFields; set: Setter; e
   const selected = lists.data?.find((l) => l.id === form.accessListId);
   return (
     <div className="flex flex-col gap-6">
-      <Section title="Access list" description="Restrict who can reach this host by IP address and/or basic authentication.">
+      <Section title="Access list" description="Restrict who can reach this host by IP address, user name and password, or another sign-in service.">
         <Field
           label="Access list"
           error={errors.accessListId}
@@ -932,7 +1018,9 @@ function AccessTab({ form, set, errors }: { form: SiteHostFields; set: Setter; e
           <div className="rounded-md border border-border bg-surface-2 px-3 py-2.5 text-sm text-fg-muted">
             <span className="font-medium text-fg">{selected.name}</span>: {selected.rules.length} IP rule
             {selected.rules.length === 1 ? '' : 's'}, {selected.users.length} user{selected.users.length === 1 ? '' : 's'},{' '}
+            {selected.signIn && <>sign-in through {SIGN_IN_PRESETS[selected.signIn.preset].label}, </>}
             {selected.satisfyAny ? 'IP rules OR login' : 'IP rules AND login'}.
+            {selected.allowClientCertificate && form.clientCertificates?.mode !== 'optional' && ' Its client certificate option needs optional client certificates on the TLS tab.'}
           </div>
         )}
       </Section>

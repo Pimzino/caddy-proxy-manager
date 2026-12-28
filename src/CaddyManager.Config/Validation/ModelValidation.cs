@@ -57,6 +57,7 @@ public static partial class ModelValidation
         h.ResponseContentType = string.IsNullOrWhiteSpace(h.ResponseContentType) ? "text/plain; charset=utf-8" : h.ResponseContentType.Trim();
         if (h.Tls != TlsMode.Custom) h.CertificateId = null;
         NormalizeProxyOptions(h);
+        NormalizeClientCertificates(h);
         if (h.Tls != TlsMode.Acme) h.AcmeChallenge = HostAcmeChallenge.Default;
         OptionsValidation.Normalize(h);
     }
@@ -170,6 +171,7 @@ public static partial class ModelValidation
             if (h.CertificateId is null) v.Add("certificateId", "Select a certificate for custom TLS.");
             else if (store.Col<Certificate>().FindById(h.CertificateId) is null) v.Add("certificateId", "The selected certificate does not exist.");
         }
+        ValidateClientCertificates(v, h, store);
         if (h.AccessListId is not null && store.Col<AccessList>().FindById(h.AccessListId) is null)
             v.Add("accessListId", "The selected access list does not exist.");
         if (h.Tls == TlsMode.Acme && h.AcmeChallenge == HostAcmeChallenge.Dns)
