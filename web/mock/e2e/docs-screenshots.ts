@@ -65,6 +65,15 @@ const shots: Shot[] = [
   // Sites
   { name: 'proxy-hosts-list', path: '/hosts/proxy', ready: `__e2e.has('shop.example.com')`, crop: 'main' },
   { name: 'proxy-host-details', path: '/hosts/proxy', ready: `__e2e.has('grafana.example.com')`, act: openRow('grafana.example.com'), actReady: `${dialog} && __e2e.has('Load balancing')`, crop: 'dialog' },
+  {
+    name: 'proxy-host-upstream-options',
+    path: '/hosts/proxy',
+    ready: `__e2e.has('grafana.example.com')`,
+    act: `${openRow('grafana.example.com')}; await new Promise((r) => setTimeout(r, 300)); for (const g of ['Connection', 'Forward proxy']) __e2e.click('summary', g, __e2e.dialog()); await new Promise((r) => setTimeout(r, 100)); __e2e.setLabel('Response timeout (seconds)', '30', __e2e.dialog()); __e2e.setLabel('Connect', 'url', __e2e.dialog()); await new Promise((r) => setTimeout(r, 100)); __e2e.setLabel('Proxy URL', 'http://svc-caddy@proxy.corp.example.com:3128', __e2e.dialog()); document.activeElement && document.activeElement.blur(); __e2e.withText('h3', 'Advanced upstream options', __e2e.dialog())[0].scrollIntoView({ block: 'start' })`,
+    actReady: `${dialog} && __e2e.has('Proxy password')`,
+    crop: 'dialog',
+    height: 1300,
+  },
   { name: 'host-tls-tab', path: '/hosts/proxy', ready: `__e2e.has('app.example.com')`, act: `${openRow('app.example.com')}; await new Promise((r) => setTimeout(r, 300)); ${dialogTab('TLS')}`, actReady: tabActive('TLS'), crop: 'dialog' },
   { name: 'host-access-tab', path: '/hosts/proxy', ready: `__e2e.has('wiki.corp.example.com')`, act: `${openRow('wiki.corp.example.com')}; await new Promise((r) => setTimeout(r, 300)); ${dialogTab('Access')}`, actReady: tabActive('Access'), crop: 'dialog' },
   { name: 'host-locations-tab', path: '/hosts/proxy', ready: `__e2e.has('api.example.com')`, act: `${openRow('api.example.com')}; await new Promise((r) => setTimeout(r, 300)); ${dialogTab('Locations')}`, actReady: tabActive('Locations'), crop: 'dialog' },

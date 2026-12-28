@@ -20,6 +20,16 @@ public sealed class CaddyFactAttribute : FactAttribute
     }
 }
 
+/// <summary>For checks that read or provoke the state of a connection in a way only Linux offers.</summary>
+public sealed class LinuxCaddyFactAttribute : FactAttribute
+{
+    public LinuxCaddyFactAttribute(string why)
+    {
+        if (CaddyBinary.Path is null) Skip = "Caddy binary not found (.dev/bin/caddy or CPM_TEST_CADDY).";
+        else if (!OperatingSystem.IsLinux()) Skip = "Linux only: " + why;
+    }
+}
+
 public sealed class RecordingEventSink : IEventSink
 {
     public List<(EventSeverity Severity, string Category, string Message, string? Key, string? AlertRule)> Events { get; } = new();

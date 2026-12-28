@@ -42,7 +42,7 @@ public enum HostAcmeChallenge
     Dns,
 }
 
-public enum LoadBalancingPolicy { RoundRobin, Random, LeastConn, IpHash, First, Cookie, UriHash }
+public enum LoadBalancingPolicy { RoundRobin, Random, LeastConn, IpHash, First, Cookie, UriHash, RandomChoose, WeightedRoundRobin, Header, Query }
 public enum UpstreamScheme { Http, Https }
 public enum HeaderAction { Set, Add, Delete }
 
@@ -51,6 +51,8 @@ public sealed class Upstream
     public UpstreamScheme Scheme { get; set; } = UpstreamScheme.Http;
     public string Host { get; set; } = "";
     public int Port { get; set; } = 80;
+    /// <summary>LoadBalancingPolicy.WeightedRoundRobin: share of the requests relative to the others; 0 = none, null = 1.</summary>
+    public int? Weight { get; set; }
 }
 
 public sealed class HeaderOp
@@ -68,6 +70,21 @@ public sealed class HealthCheck
     public int TimeoutSeconds { get; set; } = 5;
     /// <summary>Expected status code, 0 = any 2xx.</summary>
     public int ExpectStatus { get; set; }
+    /// <summary>null = GET.</summary>
+    public string? Method { get; set; }
+    /// <summary>Port the check uses instead of the upstream's.</summary>
+    public int? Port { get; set; }
+    /// <summary>Headers of the check request (Set only); a Host entry replaces the Host the manager sends.</summary>
+    public List<HeaderOp> Headers { get; set; } = new();
+    public string? Body { get; set; }
+    /// <summary>Regular expression (Go RE2) the response body must match.</summary>
+    public string? ExpectBody { get; set; }
+    /// <summary>Most of the response body Caddy reads; null = all.</summary>
+    public int? MaxSizeKb { get; set; }
+    public bool FollowRedirects { get; set; }
+    /// <summary>Checks in a row that must pass / fail before the state changes; null = 1.</summary>
+    public int? Passes { get; set; }
+    public int? Fails { get; set; }
 }
 
 /// <summary>NPM "custom location": a path prefix proxied to a different upstream set.</summary>
@@ -85,6 +102,8 @@ public sealed class ProxyLocation
     public List<Upstream> Upstreams { get; set; } = new();
     public bool StripPrefix { get; set; }
     public bool UpstreamTlsInsecure { get; set; }
+    /// <summary>Connection details of this location's upstreams (the host's do not apply here); null = Caddy's defaults.</summary>
+    public UpstreamOptions? UpstreamOptions { get; set; }
 }
 
 /// <summary>Severity of an access log entry (Caddy's log_level variable).</summary>
@@ -153,7 +172,11 @@ public sealed class SiteHost : Entity
     // ---- Proxy
     public List<Upstream> Upstreams { get; set; } = new();
     public LoadBalancingPolicy LoadBalancing { get; set; } = LoadBalancingPolicy.RoundRobin;
+    public ProxyBalancing? Balancing { get; set; }
     public HealthCheck HealthCheck { get; set; } = new();
+    public PassiveHealthCheck? PassiveHealthCheck { get; set; }
+    /// <summary>Connection details of the default upstreams; null = Caddy's defaults.</summary>
+    public UpstreamOptions? UpstreamOptions { get; set; }
     /// <summary>Skip TLS verification to HTTPS upstreams (self-signed backends).</summary>
     public bool UpstreamTlsInsecure { get; set; }
     /// <summary>
@@ -191,6 +214,18 @@ public sealed class SiteHost : Entity
     // ---- Advanced
     /// <summary>Raw Caddy JSON: an array of route objects inserted before this host's generated handlers.</summary>
     public string? AdvancedRoutesJson { get; set; }
+
+    /// <summary>The upstream options in use: the default upstreams' and every location's.</summary>
+    public IEnumerable<UpstreamOptions> AllUpstreamOptions() => Kind != HostKind.Proxy ? [] :
+        new[] { UpstreamOptions }.Concat((Locations ?? []).Select(l => l.UpstreamOptions)).OfType<UpstreamOptions>();
+
+    /// <summary>The protected secrets of the host, whichever option they belong to.</summary>
+    public IEnumerable<string> ProtectedSecrets() =>
+        AllUpstreamOptions().Select(o => o.ForwardProxyPasswordProtected).Append(Kind == HostKind.Proxy ? Balancing?.CookieSecretProtected : null).OfType<string>().Where(v => v.Length > 0);
+
+    /// <summary>Certificates this host needs: the one it serves (custom TLS) and client certificates for its upstreams.</summary>
+    public IEnumerable<string> UsedCertificateIds() =>
+        (Tls == TlsMode.Custom ? new[] { CertificateId } : []).Concat(AllUpstreamOptions().Select(o => o.ClientCertificateId)).OfType<string>();
 }
 
 public enum StreamProtocol { Tcp, Udp }

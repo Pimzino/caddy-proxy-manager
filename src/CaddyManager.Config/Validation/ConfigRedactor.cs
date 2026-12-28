@@ -20,6 +20,9 @@ public static partial class ConfigRedactor
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SecretKeyRegex();
 
+    [GeneratedRegex(@"(://[^/@:\s]*:)[^/@\s]+@", RegexOptions.CultureInvariant)]
+    private static partial Regex UrlPasswordRegex();
+
     /// <summary>Redacts a JSON document (returned pretty-printed). Non-JSON input is returned unchanged.</summary>
     public static string Redact(string json)
     {
@@ -84,6 +87,9 @@ public static partial class ConfigRedactor
                 {
                     var child = o[key];
                     if (child is null) continue;
+                    // Passwords in URLs (network_proxy, forward_proxy_url).
+                    if (child is JsonValue text && text.GetValueKind() == JsonValueKind.String && UrlPasswordRegex().IsMatch(text.GetValue<string>()))
+                        o[key] = child = UrlPasswordRegex().Replace(text.GetValue<string>(), "$1" + Mask + "@");
                     if (child is JsonValue v && (IsSecretKey(key) || IsPrivateKeyPem(v)))
                     {
                         o[key] = Mask;

@@ -38,10 +38,27 @@ public static class ClusterBundle
     {
         var warnings = new List<string>();
         var o = JsonDefaults.Storage;
+        var hosts = store.Col<SiteHost>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal).ToList();
+        foreach (var h in hosts)
+        {
+            // Like the settings' secrets: plain text inside the encrypted envelope, protected again by the node.
+            foreach (var options in h.AllUpstreamOptions().Where(x => x.HasForwardProxyPassword))
+                options.ForwardProxyPassword = Plain(options.ForwardProxyPasswordProtected!, "forward proxy password", h);
+            if (h.Balancing is { HasCookieSecret: true } balancing) balancing.CookieSecret = Plain(balancing.CookieSecretProtected!, "cookie secret", h);
+        }
+        string? Plain(string value, string what, SiteHost h)
+        {
+            try { return secrets.Unprotect(value); }
+            catch (CryptographicException)
+            {
+                warnings.Add($"The {what} of host '{h.Domains.FirstOrDefault() ?? h.Id}' could not be decrypted on the primary and was not replicated; enter it again.");
+                return null;
+            }
+        }
         var bundle = new JsonObject
         {
             ["v"] = Version,
-            ["hosts"] = Array(store.Col<SiteHost>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
+            ["hosts"] = Array(hosts, o),
             ["streams"] = Array(store.Col<StreamHost>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
             ["accessLists"] = Array(store.Col<AccessList>().FindAll().OrderBy(h => h.Id, StringComparer.Ordinal), o),
         };

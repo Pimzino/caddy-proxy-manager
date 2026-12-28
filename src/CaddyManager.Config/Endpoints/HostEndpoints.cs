@@ -64,6 +64,8 @@ internal static class HostEndpoints
             if (await EndpointSecurity.CheckHostAsync(http, body, null, store) is { } denied) return denied;
             if (ModelValidation.Validate(body, store, http.RequestServices.GetService<ISecretProtector>(), await ModulesAsync(http, body, store)) is { } problem) return problem;
 
+            ModelValidation.ProtectSecrets(body, null, http.RequestServices.GetService<ISecretProtector>());
+
             var col = store.Col<SiteHost>();
             var isAdmin = await EndpointSecurity.IsAdminAsync(http);
             return await ConfigTransaction.RunAsync(http, $"Host created: {Name(body)}",
@@ -88,6 +90,7 @@ internal static class HostEndpoints
             ModelValidation.Normalize(body);
             if (await EndpointSecurity.CheckHostAsync(http, body, existing, store) is { } denied) return denied;
             if (ModelValidation.Validate(body, store, http.RequestServices.GetService<ISecretProtector>(), await ModulesAsync(http, body, store)) is { } problem) return problem;
+            ModelValidation.ProtectSecrets(body, existing, http.RequestServices.GetService<ISecretProtector>());
 
             var isAdmin = await EndpointSecurity.IsAdminAsync(http);
             return await ConfigTransaction.RunAsync(http, $"Host updated: {Name(body)}",

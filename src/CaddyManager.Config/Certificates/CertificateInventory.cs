@@ -40,7 +40,7 @@ public sealed class CertificateInventory(IStore store, AppPaths paths, ILogger<C
                 CertPath = c.CertPath,
                 KeyPath = c.KeyPath,
                 Source = SourceName(c.Source),
-                UsedByHostIds = hosts.Where(h => h.Tls == TlsMode.Custom && h.CertificateId == c.Id).Select(h => h.Id).OrderBy(x => x, StringComparer.Ordinal).ToList(),
+                UsedByHostIds = hosts.Where(h => h.UsedCertificateIds().Contains(c.Id)).Select(h => h.Id).OrderBy(x => x, StringComparer.Ordinal).ToList(),
                 Error = CombineErrors(c.LastSyncError is null ? null : "Last synchronisation failed: " + c.LastSyncError, FileError(c)),
                 Notes = c.Notes,
             });

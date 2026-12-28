@@ -134,7 +134,7 @@ The streams become active when Caddy runs with the plugin. See [Streams](streams
 
 ## A backend is reported down or never alerts
 
-The manager does not add passive health checks, so a single failing request never takes a backend out of rotation. The manager reports an upstream as unhealthy only when the host has an active health check. A backend without one is not monitored and never raises **Upstream unhealthy**. To be alerted when a backend goes down, turn on **Enable health checks** in the host's **Active health check** section. See [Host options](host-options.md).
+Unless you turned on the [passive health check](proxy-hosts.md#passive-health-check), failing requests never take a backend out of rotation. The manager reports an upstream as unhealthy only when the host has an active or passive health check. A backend without one is not monitored and never raises **Upstream unhealthy**. To be alerted when a backend goes down, turn on **Enable health checks** in the host's **Active health check** section. See [Host options](host-options.md).
 
 ## Clients get 431, or uploads and downloads are cut off
 

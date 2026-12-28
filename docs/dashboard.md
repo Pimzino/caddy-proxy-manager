@@ -64,7 +64,7 @@ The card counts every certificate except Caddy's internal root certificate.
 The card counts only the backends that Caddy tracks with a health check:
 
 - backends of a proxy host with an active health check
-- backends of a `reverse_proxy` with passive health checks that an admin added in custom Caddy routes
+- backends of proxy hosts with the passive health check on, or of a `reverse_proxy` with passive health checks in custom Caddy routes
 
 Backends without a health check are not counted, whatever the number of upstreams.
 

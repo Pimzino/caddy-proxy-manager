@@ -101,7 +101,7 @@ The hosts are created together and applied. If any draft is invalid, or a domain
 
 | Caddyfile | Becomes |
 |---|---|
-| `reverse_proxy` | A proxy host with its upstreams, load-balancing policy, active health check, request headers (including `Host`), HTTPS upstreams and `tls_insecure_skip_verify`, and NTLM transport. |
+| `reverse_proxy` | A proxy host with its upstreams, load balancing and retries, active and passive health checks, request headers (including `Host`), HTTPS upstreams, and the `http` and NTLM transports with their timeouts, limits, TLS, DNS servers and proxy. `dynamic a`, `dynamic srv` and `dynamic multi`, `rewrite`, `method`, buffers and stream options are included. |
 | `handle_path` or `handle` with a path and `reverse_proxy` | A location of the proxy host. |
 | `redir` | A redirect with code 301, 302, 303, 307 or 308. A target ending in `{uri}` keeps the path. |
 | `file_server` with `root`, `browse` | A static site. `plain_time_format` in `browse` becomes **Time format of plain-text listings**. `try_files` for a single-page app becomes the SPA fallback. |
@@ -125,7 +125,7 @@ Sites served over HTTPS get ACME certificates. A site that is also served over p
 - `tls_automate_names` and `proxy_status_name`: the warning names the values, so that you can enter them in **Settings › Caddy** under **Certificates without a site** and **Proxy-Status name**.
 - ACME settings (e-mail, CA, DNS challenge). Set them in [ACME settings](acme.md).
 - Certificate files from `tls <cert> <key>`: the draft uses ACME, and its notes tell you to add the files under [Certificates](certificates.md) and switch the host to custom TLS.
-- Options of `reverse_proxy`, `file_server`, `browse` and health checks that have no field in the manager. They are ignored with a warning.
+- Options of `reverse_proxy`, `file_server`, `browse` and health checks that have no field in the manager, for example `lb_retry_match` with an expression, and CA or client certificate files for upstreams. They are ignored with a warning. Times must be whole seconds, except those the console shows in milliseconds.
 
 Other handlers of a site, and `basic_auth`, are kept as the draft's advanced routes (custom JSON routes that run before the host's main handler), so that a protected site stays protected. A warning asks you to review them; consider replacing `basic_auth` with an [access list](access-lists.md).
 
