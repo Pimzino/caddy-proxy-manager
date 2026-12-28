@@ -61,6 +61,7 @@ import {
   validateDns,
   validateRequestLimits,
 } from './caddyForm';
+import { CaddyOptionsSection, OPTION_FIELDS } from './CaddyOptionsSection';
 import { ClusterTab } from './ClusterTab';
 import { LdapTab } from './LdapTab';
 import { HiddenValue, PLUGIN_FIELDS, PluginsAdvancedSection, validatePluginFields } from './PluginsAdvancedSection';
@@ -185,6 +186,7 @@ const CADDY_FIELDS = [
   'logLevel', 'certificateStorePath', 'adminListen', 'serverOptionsJson',
   ...PLUGIN_FIELDS,
   ...DNS_FIELDS,
+  ...OPTION_FIELDS,
 ];
 
 /** Disables every control of a settings group that a managed cluster node receives from the primary (display: contents keeps the layout). */
@@ -257,6 +259,7 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
         extraAppsJson: form.extraAppsJson?.trim() || null,
         tlsConnectionPolicyJson: form.tlsConnectionPolicyJson?.trim() || null,
         acmeIssuerJson: secretPayload(form.acmeIssuerJson),
+        tracingHeaders: secretPayload(form.tracingHeaders),
         adminListen: form.adminListen.trim(),
         publicHttpsPort,
         maxRequestHeaderKb: optionalNumber(form.maxRequestHeaderKb),
@@ -608,6 +611,8 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
             />
           </FormSection>
 
+          <CaddyOptionsSection settings={settings} form={form} set={set} errors={errors} disabled={!isAdmin || managed} />
+
           <PluginsAdvancedSection settings={settings} form={form} set={set} errors={errors} isAdmin={isAdmin} readOnly={managed} />
 
           <FormSection title="Advanced">
@@ -627,7 +632,7 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
                 Anyone who can reach this address can reconfigure Caddy without authentication. Keep it on 127.0.0.1.
               </Callout>
             )}
-            <Field label="Server options (JSON)" error={errors.serverOptionsJson} hint="Merged into every apps.http.servers entry, e.g. read_header_timeout or keepalive_interval, and wins over the fields above. Leave empty unless you know you need it.">
+            <Field label="Server options (JSON)" error={errors.serverOptionsJson} hint="Merged into every apps.http.servers entry, for options without a field, and wins over the fields above. Leave empty unless you know you need it.">
               {isAdmin || form.serverOptionsJson !== undefined ? (
                 <Textarea mono rows={5} spellCheck={false} disabled={managed} placeholder={'{\n  "read_header_timeout": "10s"\n}'} value={form.serverOptionsJson ?? ''} onChange={(e) => set('serverOptionsJson', e.target.value)} />
               ) : (

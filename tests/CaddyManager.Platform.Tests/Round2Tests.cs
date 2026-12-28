@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 using CaddyManager.Core;
 using CaddyManager.Core.Contracts;
 using CaddyManager.Core.Infrastructure;
@@ -475,8 +476,64 @@ public class CaddyProxyEnvironmentTests
             var status = await host.GetStatusAsync(ct);
             Assert.Equal(CaddyRunState.Running, status.State);
             Assert.NotEqual(pid, status.ProcessId);
-            Assert.Contains(svc.Events.Events, e => e.Message == "Caddy was restarted to apply its outbound proxy settings");
+            Assert.Contains(svc.Events.Events, e => e.Message == "Caddy was restarted to apply its new environment");
             Assert.Contains(svc.Audit.Entries, e => e.StartsWith("restarted caddy"));
+        }
+        finally
+        {
+            await host.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class FakeVariables : ICaddyEnvironmentSource
+    {
+        public Dictionary<string, string> Values { get; } = new();
+        public IReadOnlyDictionary<string, string> GetVariables() => Values;
+    }
+
+    /// <summary>
+    /// Variables that come from the Caddy settings (OpenTelemetry). Ways it could fail: (1) Caddy is restarted at start or
+    /// after changes that do not concern it; (2) it is not restarted when they change, or does not get them; (3) removing
+    /// them leaves them in the environment; (4) they replace a variable the manager controls.
+    /// </summary>
+    [Fact]
+    public async Task CaddyRestartsWhenItsTelemetryVariablesChange()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var adminPort = DevCaddy.FreeTcpPort();
+        using var env = new TempEnvironment();
+        DevCaddy.InstallInto(env.Paths);
+        var variables = new FakeVariables();
+        using var svc = new PlatformServices(env, adminPort, DevCaddy.MinimalConfig(adminPort, DevCaddy.FreeTcpPort(), Path.Combine(env.Root, "r.log")),
+            s => s.AddSingleton<ICaddyEnvironmentSource>(variables));
+        var host = (ProcessCaddyHost)svc.Get<ICaddyHost>();
+        var sync = svc.Get<CaddyEnvironmentSync>();
+        async Task<int?> Pid() => (await host.GetStatusAsync(ct)).ProcessId;
+        try
+        {
+            await host.StartAsync(ct);
+            var pid = await Pid();
+            await sync.FollowSettingsAsync();
+            await sync.FollowSettingsAsync();
+            Assert.Equal(pid, await Pid()); // (1)
+
+            variables.Values["OTEL_SERVICE_NAME"] = "edge";
+            variables.Values["XDG_DATA_HOME"] = "/elsewhere";
+            await sync.FollowSettingsAsync();
+            Assert.NotEqual(pid, await Pid()); // (2)
+            var now = svc.Get<CaddyHostSupport>().CaddyEnvironment();
+            Assert.Equal("edge", now["OTEL_SERVICE_NAME"]);
+            Assert.Equal(env.Paths.CaddyStorageDir, now["XDG_DATA_HOME"]); // (4)
+#pragma warning disable CA1416
+            Assert.Contains("OTEL_SERVICE_NAME=edge", WindowsServiceCaddyHost.Definition(env.Paths, extra: variables.Values).Environment!);
+#pragma warning restore CA1416
+            Assert.False(host.EnvironmentOutdated);
+
+            pid = await Pid();
+            variables.Values.Clear();
+            await sync.FollowSettingsAsync();
+            Assert.NotEqual(pid, await Pid()); // (3)
+            Assert.False(svc.Get<CaddyHostSupport>().CaddyEnvironment().ContainsKey("OTEL_SERVICE_NAME"));
         }
         finally
         {

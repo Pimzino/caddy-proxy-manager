@@ -103,6 +103,13 @@ The console trusts `X-Forwarded-For` and `X-Forwarded-Proto` only from a proxy t
 client cannot fake its address in the audit log or get around the sign-in limit. See
 [Publish the console through Caddy](management-ui.md#publish-the-console-through-caddy).
 
+## TLS, metrics and telemetry
+
+- TLS 1.2 and TLS 1.3 with secure cipher suites are the default. See [More Caddy options](caddy-options.md#tls) to require TLS 1.3.
+- On-demand certificates need a permission URL, so strangers cannot make this server request certificates.
+- Metrics are off by default. An extra metrics address that is reachable from the network needs a list of allowed clients.
+- Forwarded logs and metrics are not encrypted. The headers for an OpenTelemetry collector are encrypted in the manager's database, but Caddy's Windows service holds them in its environment, which local users can read.
+
 ## Caddy admin API
 
 Caddy Proxy Manager controls Caddy through Caddy's admin API, by default on `127.0.0.1:2019`. The admin API has no

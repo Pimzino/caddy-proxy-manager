@@ -126,7 +126,7 @@ public sealed class LiveCaddy : IDisposable
     public async Task StartAsync()
     {
         S.Config.EnsureBootConfig();
-        Process = new CaddyProcess(S.Paths);
+        Process = new CaddyProcess(S.Paths, S.Provider.GetRequiredService<CaddyManager.Core.ICaddyEnvironmentSource>().GetVariables());
         await Wait.Until(() => Admin.IsReachableAsync(), TimeSpan.FromSeconds(20), () => "Caddy did not start:\n" + Process.Output);
     }
 

@@ -251,6 +251,17 @@ public sealed class GeneratorTests : IDisposable
     }
 
     [Fact]
+    public void Exact_name_keeps_its_issuer_when_another_hosts_wildcard_covers_it()
+    {
+        var cfg = Gen(hosts: [Build.Proxy("*.example.com", tls: TlsMode.Internal), Build.Proxy("www.example.com", tls: TlsMode.Acme)]).Config;
+        var policies = cfg["apps"]!["tls"]!["automation"]!["policies"]!.AsArray();
+        var first = policies.First(p => Strings(p!["subjects"]).Any(d => d is "www.example.com" or "*.example.com"))!; // Caddy: first match wins
+        Assert.Equal(["www.example.com"], Strings(first["subjects"]));
+        Assert.Equal("acme", first["issuers"]![0]!["module"]!.GetValue<string>());
+        Assert.Contains(policies, p => Strings(p!["subjects"]).SequenceEqual(["*.example.com"]) && p!["issuers"]![0]!["module"]!.GetValue<string>() == "internal");
+    }
+
+    [Fact]
     public void Custom_certificate_is_loaded_tagged_and_selected_by_sni()
     {
         var cert = new Certificate { Id = "cert1", Name = "corp", CertPath = "/store/cert1/fullchain.pem", KeyPath = "/store/cert1/privkey.pem" };

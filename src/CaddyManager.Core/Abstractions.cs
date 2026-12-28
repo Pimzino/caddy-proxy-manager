@@ -168,6 +168,12 @@ public interface INotifier
 
 // ----------------------------------------------------------------- Round 3
 
+/// <summary>Implemented by the Config module: environment variables the Caddy settings need in Caddy's process (OpenTelemetry).</summary>
+public interface ICaddyEnvironmentSource
+{
+    IReadOnlyDictionary<string, string> GetVariables();
+}
+
 /// <summary>Implemented by the Config module (CaddyConfigService). Lets other modules react to configuration changes.</summary>
 public interface IConfigChangeFeed
 {

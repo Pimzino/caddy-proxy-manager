@@ -152,12 +152,16 @@ A UNC share for the certificate store must be readable by the computer account o
 
 These two fields apply to the access logs that you turn on per host on the **Advanced** tab of the host editor. See [Host options](host-options.md#access-log).
 
-- **Rotate access logs every (days)**: access log files always roll over at 20 MB, and the last 10 are kept. With a number of days, a new file is also started after that time, so that one file never covers more than that period. It needs Caddy `v2.11.0` or later.
+- **Rotate access logs every (days)**: access log files roll over at 20 MB, and the last 10 are kept, unless you change that under [More Caddy options](caddy-options.md#logs). With a number of days, a new file is also started after that time, so that one file never covers more than that period. It needs Caddy `v2.11.0` or later.
 - **Cookies hashed in access logs**: Caddy does not write cookies to access logs. It replaces the `Cookie` and `Set-Cookie` headers with `REDACTED`. If you turned credential logging on with `"logs": { "should_log_credentials": true }` in **Server options (JSON)**, all cookie values are written in full. List the names of the cookies that must stay secret, such as a session cookie: the logs then show the first 8 hexadecimal digits of the SHA-256 hash of each value. The same value always gives the same hash, so you can still follow one session through the log. Other cookies and the attributes of `Set-Cookie` are written unchanged. Hashing in the `Set-Cookie` header needs Caddy `v2.11.6` or later; with an older Caddy only the `Cookie` header is hashed, and saving shows a warning.
 
 ### Traffic statistics
 
 When **Traffic statistics** is on, Caddy writes one line per HTTP request to a local log: client IP, host, method, URI, status, bytes and duration, but no headers. The manager reads it for the [Traffic statistics](traffic-statistics.md) page. The log is rotated at 10 MB and 5 files are kept. It works in Managed mode only. Per-host access logs, which you turn on for each host, are not affected.
+
+## More Caddy options
+
+Optional settings in six groups: TLS, certificates, the internal CA, connections and metrics, logs, and tracing. See [More Caddy options](caddy-options.md).
 
 ## Plugins & advanced
 
@@ -166,7 +170,7 @@ Configuration for Caddy plugins that the manager does not model with its own fie
 | Field | Default | Description |
 |---|---|---|
 | ACME issuer options (secret JSON object) | empty | JSON merged into every ACME issuer, for issuer options the manager does not model. Stored encrypted; the form never shows it again, and configuration views show it to Admins only. |
-| TLS connection policy (JSON object) | empty | JSON merged into every TLS connection policy, so it applies to all HTTPS sites: minimum TLS version, curves, cipher suites or client certificates (mTLS). |
+| TLS connection policy (JSON object) | empty | JSON merged into every TLS connection policy, so it applies to all HTTPS sites: for example client certificates (mTLS). TLS versions, curves and cipher suites have fields of their own under [More Caddy options](caddy-options.md#tls). |
 | Extra apps (JSON object) | empty | Top-level Caddy apps that plugins add, keyed by app name, for example `dynamic_dns` or `crowdsec`. Not encrypted. |
 
 Admins see **Examples** buttons under each field. An example replaces the field's text; when the field already has a value, you confirm first. Fill in the example's placeholders before you save. Examples that need a plugin name it in their tooltip.
@@ -192,7 +196,7 @@ Rules and hints:
 |---|---|---|
 | Configuration mode | Managed | Shows **Managed** or **Caddyfile**. Change it on the [Configuration](configuration.md#caddyfile-mode) page. |
 | Admin API listen address | `127.0.0.1:2019` | The address of Caddy's admin API, which the manager uses to control Caddy. Must be a loopback address with a port. |
-| Server options (JSON) | empty | A JSON object merged into every Caddy HTTP server, for example `read_header_timeout` or `keepalive_interval`. Leave empty unless you need it. |
+| Server options (JSON) | empty | A JSON object merged into every Caddy HTTP server, for options without a field of their own. It wins over the fields. Leave empty unless you need it. |
 
 ### Admin API listen address
 

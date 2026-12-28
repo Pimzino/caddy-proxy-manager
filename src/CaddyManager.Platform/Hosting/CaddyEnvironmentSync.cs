@@ -27,7 +27,7 @@ public sealed class CaddyEnvironmentSync(
     public async Task<string> ApplyAsync(CancellationToken ct = default)
     {
         var settings = support.BinarySettings ?? new BinarySettings();
-        var what = Describe(settings);
+        var what = Describe(settings) + (support.ExtraVariables is { Count: > 0 } ? ", and sends telemetry to its OpenTelemetry collector" : "");
         CaddyStatus status;
         try
         {
@@ -60,7 +60,7 @@ public sealed class CaddyEnvironmentSync(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Updating the Caddy service environment failed");
-            Sink?.Raise(EventSeverity.Warning, "caddy", "Updating the Caddy service environment (outbound proxy) failed", ex.Message,
+            Sink?.Raise(EventSeverity.Warning, "caddy", "Updating the Caddy service environment failed", ex.Message,
                 key: "caddy-environment", alertRule: "caddyDown");
             return $"{what}, but updating the Caddy service environment failed: {ex.Message}";
         }
@@ -81,13 +81,40 @@ public sealed class CaddyEnvironmentSync(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Restarting Caddy after an environment change failed");
-            Sink?.Raise(EventSeverity.Error, "caddy", "Caddy did not restart after its outbound proxy settings changed", ex.Message,
+            Sink?.Raise(EventSeverity.Error, "caddy", "Caddy did not restart after its environment changed", ex.Message,
                 key: "caddy-down", alertRule: "caddyDown");
             return $"{what}. The environment was updated, but restarting Caddy failed: {ex.Message}";
         }
-        Sink?.Raise(EventSeverity.Info, "caddy", "Caddy was restarted to apply its outbound proxy settings", what);
+        Sink?.Raise(EventSeverity.Info, "caddy", "Caddy was restarted to apply its new environment", what);
         services.GetService<IAuditLog>()?.Record("restarted", "caddy", AppPaths.CaddyServiceName, "Caddy", $"Environment changed: {what}");
         return $"{what}. Caddy was restarted to use it.";
+    }
+
+    private readonly SemaphoreSlim _watchGate = new(1, 1);
+    private string? _seen;
+
+    /// <summary>
+    /// Follows changes of the variables that come from the Caddy settings, on every server that applies them (saved here
+    /// or replicated from the cluster primary). The first call only remembers them: the bootstrapper repairs the service.
+    /// </summary>
+    internal async Task FollowSettingsAsync()
+    {
+        await _watchGate.WaitAsync();
+        try
+        {
+            var now = string.Join('\n', (support.ExtraVariables ?? new Dictionary<string, string>()).OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + v.Value));
+            var changed = _seen is not null && _seen != now;
+            _seen = now;
+            if (changed) await ApplyAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Following the Caddy environment failed");
+        }
+        finally
+        {
+            _watchGate.Release();
+        }
     }
 
     private IEventSink? Sink => services.GetService<IEventSink>();

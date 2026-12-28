@@ -141,7 +141,11 @@ public sealed class PebbleProcess : IDisposable
                 ["externalAccountBindingRequired"] = false,
                 ["retryAfter"] = new JsonObject { ["authz"] = 1, ["order"] = 1 },
                 ["keyAlgorithm"] = "ecdsa",
-                ["profiles"] = new JsonObject { ["default"] = new JsonObject { ["description"] = "default", ["validityPeriod"] = 7776000 } },
+                ["profiles"] = new JsonObject
+                {
+                    ["default"] = new JsonObject { ["description"] = "default", ["validityPeriod"] = 7776000 },
+                    ["shortlived"] = new JsonObject { ["description"] = "six days", ["validityPeriod"] = 518400 },
+                },
             },
         };
         var cfgPath = Path.Combine(workDir, "pebble-config.json");

@@ -195,6 +195,19 @@ public sealed class CaddySettings : ISettingsDocument
     /// <summary>Write a compact access log of every HTTP request (AppPaths.StatsLogFile) that the manager aggregates into traffic statistics.</summary>
     public bool TrafficStatsEnabled { get; set; } = true;
 
+    // ---- Advanced options (CaddyOptions.cs)
+    public TlsOptions Tls { get; set; } = new();
+    public CertificateOptions Certificates { get; set; } = new();
+    public InternalCaOptions InternalCa { get; set; } = new();
+    public ServerOptions Server { get; set; } = new();
+    public LogOptions Logs { get; set; } = new();
+    public TracingOptions Tracing { get; set; } = new();
+    /// <summary>
+    /// "name=value,name2=value2" headers for the OpenTelemetry collector (often an API key). Protected. Wire:
+    /// hasTracingHeaders / tracingHeaders.
+    /// </summary>
+    public string? TracingHeadersProtected { get; set; }
+
     /// <summary>
     /// Properties that belong to one server and are never replicated from a cluster primary (listeners and local paths).
     /// A managed node may still change these locally.

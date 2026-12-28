@@ -58,7 +58,7 @@ public sealed class CaddyHostSupport(AppPaths paths, IServiceProvider services, 
     /// NO_PROXY when BinarySettings.ProxyCaddyTraffic is on and an outbound proxy is configured (ACME behind a corporate
     /// proxy). Only upper-case names: Windows environment names are case-insensitive, and Go reads both spellings.
     /// </summary>
-    public static Dictionary<string, string> CaddyEnvironment(AppPaths paths, BinarySettings? binary = null)
+    public static Dictionary<string, string> CaddyEnvironment(AppPaths paths, BinarySettings? binary = null, IReadOnlyDictionary<string, string>? extra = null)
     {
         var env = new Dictionary<string, string>
         {
@@ -71,6 +71,7 @@ public sealed class CaddyHostSupport(AppPaths paths, IServiceProvider services, 
             env["HTTP_PROXY"] = proxy;
             env["NO_PROXY"] = NormalizeNoProxy(binary!.NoProxy);
         }
+        foreach (var (name, value) in extra ?? new Dictionary<string, string>()) env.TryAdd(name, value);
         return env;
     }
 
@@ -120,7 +121,10 @@ public sealed class CaddyHostSupport(AppPaths paths, IServiceProvider services, 
     }
 
     /// <summary>The environment for Caddy with the current settings.</summary>
-    public Dictionary<string, string> CaddyEnvironment() => CaddyEnvironment(paths, BinarySettings);
+    public Dictionary<string, string> CaddyEnvironment() => CaddyEnvironment(paths, BinarySettings, ExtraVariables);
+
+    /// <summary>Variables the Caddy settings need (OpenTelemetry collector).</summary>
+    public IReadOnlyDictionary<string, string>? ExtraVariables => services.GetService<ICaddyEnvironmentSource>()?.GetVariables();
 
     private static string CaddyConfigHome(AppPaths paths) => Path.Combine(paths.DataDir, "caddy", "config");
 
