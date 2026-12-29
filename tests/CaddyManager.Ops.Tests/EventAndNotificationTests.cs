@@ -116,16 +116,51 @@ public class EventSinkTests
     }
 
     [Theory]
-    [InlineData(30, 60, 1440)]   // the old default gives way to the new ones
-    [InlineData(240, 240, 240)]  // a chosen value is kept
-    public void The_cooldown_of_older_versions_is_carried_over(int old, int caddyDown, int others)
+    [InlineData(30, 60, 1440, 1440)]    // the old default gives way to the new ones
+    [InlineData(720, 720, 720, 720)]    // a chosen value is kept
+    [InlineData(240, 240, 240, 360)]    // certificates were never sent more often than their 6-hourly check
+    [InlineData(5, 5, 5, 360)]
+    [InlineData(0, 0, 0, 360)]
+    public void The_cooldown_of_older_versions_is_carried_over(int old, int caddyDown, int upstream, int certificate)
     {
         var s = JsonSerializer.Deserialize<NotificationSettings>($"{{\"alertCaddyDown\":true,\"cooldownMinutes\":{old},\"sendRecoveryNotices\":true}}", JsonDefaults.Storage)!;
-        Assert.Equal((caddyDown, others, others), (s.RepeatCaddyDownMinutes, s.RepeatUpstreamUnhealthyMinutes, s.RepeatCertificateExpiryMinutes));
+        Assert.Equal((caddyDown, upstream, certificate), (s.RepeatCaddyDownMinutes, s.RepeatUpstreamUnhealthyMinutes, s.RepeatCertificateExpiryMinutes));
         s.RepeatCaddyDownMinutes = 15;
         var json = JsonSerializer.Serialize(s, JsonDefaults.Storage);
         Assert.DoesNotContain("cooldown", json, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(15, JsonSerializer.Deserialize<NotificationSettings>(json, JsonDefaults.Storage)!.RepeatCaddyDownMinutes);
+    }
+
+    [Fact]
+    public async Task An_alert_delivered_by_one_of_two_channels_is_not_sent_again_after_a_restart()
+    {
+        await using var smtp = new SmtpTestServer();
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = await TestApp.StartAsync(time: time, fakeNotifier: false);
+        var s = app.Store.GetSettings<NotificationSettings>();
+        (s.SmtpEnabled, s.SmtpHost, s.SmtpPort, s.SmtpSecurity, s.SmtpAuth) = (true, "127.0.0.1", smtp.Port, SmtpSecurity.None, SmtpAuthMode.None);
+        (s.SmtpFrom, s.Recipients) = ("caddy@example.com", ["ops@example.com"]);
+        (s.WebhookEnabled, s.WebhookUrl) = (true, "http://127.0.0.1:1/"); // nothing listens there
+        app.Store.SaveSettings(s);
+        void Down(IEventSink to) => to.Raise(EventSeverity.Warning, "upstream", "down", key: "upstream:a", alertRule: "upstreamUnhealthy");
+
+        var sink = app.Services.GetRequiredService<EventSink>();
+        Down(sink);
+        await Settled(sink);
+        Assert.Single(smtp.Messages);
+        Assert.False(app.Store.Col<EventEntry>().FindOne(e => e.Key == "upstream:a").Notified); // not "Sent": the webhook failed
+
+        time.Advance(TimeSpan.FromHours(1));
+        var restarted = ActivatorUtilities.CreateInstance<EventSink>(app.Services);
+        Down(restarted);
+        await Settled(restarted);
+        Assert.Equal(2, app.Store.Col<EventEntry>().Count(e => e.Key == "upstream:a"));
+        Assert.Single(smtp.Messages);
+
+        time.Advance(TimeSpan.FromHours(23));
+        Down(restarted);
+        await Settled(restarted);
+        Assert.Equal(2, smtp.Messages.Count);
     }
 
     private static Task Settled(IEventSink sink) => HttpExtensions.WaitUntilAsync(() => ((EventSink)sink).PendingDispatches == 0);

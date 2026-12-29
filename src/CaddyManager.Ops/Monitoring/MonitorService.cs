@@ -146,6 +146,7 @@ internal sealed class MonitorService(
         _restartAttempts.RemoveAll(t => now - t > _o.AutoRestartWindow);
         if (_restartAttempts.Count >= _o.AutoRestartMaxAttempts)
         {
+            if (alerts.IsActive(AutoRestartLimitKey)) return; // said once per outage; the caddy-down alert is the reminder
             events.Raise(EventSeverity.Error, "caddy",
                 $"Automatic restart of Caddy gave up after {_o.AutoRestartMaxAttempts} attempts in {_o.AutoRestartWindow.TotalMinutes:0} minutes",
                 "Check the Caddy log (Logs → Caddy) and the service state, then start Caddy manually.",
@@ -253,9 +254,12 @@ internal sealed class MonitorService(
             var label = string.IsNullOrWhiteSpace(c.Name) ? string.Join(", ", c.Subjects) : c.Name;
             if (!string.IsNullOrEmpty(c.Error))
             {
+                // A problem of its own: an expiry alert sent earlier must not hold it back. Whether it still expires is unknown.
                 problems.Add(key);
+                var unreadable = "cert-unreadable:" + c.Id;
+                problems.Add(unreadable);
                 events.Raise(EventSeverity.Warning, "certificate", $"Certificate '{label}' cannot be read",
-                    $"{c.Error}\nCertificate: {c.CertPath}\nKey: {c.KeyPath}", key, "certificateExpiry");
+                    $"{c.Error}\nCertificate: {c.CertPath}\nKey: {c.KeyPath}", unreadable, "certificateExpiry");
                 continue;
             }
             if (c.DaysRemaining > threshold) continue;
@@ -270,6 +274,8 @@ internal sealed class MonitorService(
         }
         foreach (var key in alerts.ActiveKeys("cert-expiry:").Where(k => !problems.Contains(k)))
             events.Raise(EventSeverity.Recovered, "certificate", $"Certificate {key["cert-expiry:".Length..]} is no longer expiring", null, key, "certificateExpiry");
+        foreach (var key in alerts.ActiveKeys("cert-unreadable:").Where(k => !problems.Contains(k)))
+            events.Raise(EventSeverity.Recovered, "certificate", $"Certificate {key["cert-unreadable:".Length..]} can be read again or was removed", null, key, "certificateExpiry");
     }
 
     // ------------------------------------------------------------------ missing certificates

@@ -173,24 +173,24 @@ internal sealed class EventSink(
             errors = [ex.Message];
         }
 
-        if (errors.Count == 0)
+        var s = LoadSettings();
+        var channels = (s.SmtpEnabled ? 1 : 0) + (s.WebhookEnabled && !string.IsNullOrWhiteSpace(s.WebhookUrl) ? 1 : 0);
+        if (errors.Count == 0 || errors.Count < channels)
         {
             try
             {
-                entry.Notified = true;
+                entry.Notified = errors.Count == 0;
+                entry.PartlyNotified = !entry.Notified;
                 store.Col<EventEntry>().Update(entry);
             }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Could not mark event {Id} as notified", entry.Id);
             }
-            return;
+            if (errors.Count == 0) return;
         }
-
-        // Nobody was told: do not wait a whole repeat time, send again when the problem is next recorded.
-        var s = LoadSettings();
-        var channels = (s.SmtpEnabled ? 1 : 0) + (s.WebhookEnabled ? 1 : 0);
-        if (entry.Key is not null && errors.Count >= channels)
+        else if (entry.Key is not null)
+            // Nobody was told: do not wait a whole repeat time, send again when the problem is next recorded.
             lock (_lock)
                 if (EnsureKeys().TryGetValue(entry.Key, out var st) && st.NotifiedAt == entry.CreatedAt) st.NotifiedAt = null;
 
@@ -235,7 +235,7 @@ internal sealed class EventSink(
                 st.LastSeverity = e.Severity;
                 st.Active = e.Severity is EventSeverity.Warning or EventSeverity.Error;
                 if (e.Severity == EventSeverity.Recovered) st.NotifiedAt = null;
-                else if (e.Notified) (st.NotifiedAt, st.NotifiedSeverity) = (e.CreatedAt, e.Severity);
+                else if (e.Notified || e.PartlyNotified) (st.NotifiedAt, st.NotifiedSeverity) = (e.CreatedAt, e.Severity);
             }
         }
         catch (Exception ex)

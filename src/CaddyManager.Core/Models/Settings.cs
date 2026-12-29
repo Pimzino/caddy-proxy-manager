@@ -295,13 +295,16 @@ public sealed class NotificationSettings : ISettingsDocument
 
     /// <summary>
     /// Read-only migration: up to v1.7.0 one cooldown (default 30) covered every rule. A value the administrator chose
-    /// is kept for the rules that repeat; the old default gives way to the new ones. Never written (no getter).
+    /// is kept for the rules that repeat; the old default gives way to the new ones. Certificates were checked every
+    /// 6 hours whatever the cooldown, so a shorter one must not make their alerts more frequent. Never written (no getter).
     /// </summary>
     public int CooldownMinutes
     {
         set
         {
-            if (value != 30) RepeatCaddyDownMinutes = RepeatUpstreamUnhealthyMinutes = RepeatCertificateExpiryMinutes = value;
+            if (value == 30) return;
+            RepeatCaddyDownMinutes = RepeatUpstreamUnhealthyMinutes = value;
+            RepeatCertificateExpiryMinutes = Math.Max(value, 360);
         }
     }
 }

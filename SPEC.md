@@ -252,7 +252,7 @@ All PowerShell is executed with `powershell.exe -NoProfile -NonInteractive -Exec
 `MonitorService` (BackgroundService, 30s tick, waits 60s after start):
 - Caddy should be running (binary + service installed) but isn't / admin unreachable → event Error key `caddy-down` (alertRule `caddyDown`); if `AutoRestartCaddy` → `ICaddyHost.StartAsync()` (max 3 attempts / 10 min). When healthy again → Recovered event.
 - Upstreams (`ICaddyAdminClient.GetUpstreamsAsync`) and active health-check failures → Warning per upstream key `upstream:<addr>` (alertRule `upstreamUnhealthy`), Recovered when healthy.
-- Every 6h: certificates expiring within `CertificateExpiryDays` (from `ICertificateInventory`) → Warning key `cert-expiry:<id>` (alertRule `certificateExpiry`).
+- Every 6h: certificates expiring within `CertificateExpiryDays` (from `ICertificateInventory`) → Warning key `cert-expiry:<id>`, unreadable ones → `cert-unreadable:<id>` (alertRule `certificateExpiry`).
 - Readiness: re-run daily (via `IReadinessService`); new failures → Warning key `readiness:<checkId>` (alertRule `readinessFailure`).
 `EventSink.Raise` persists EventEntry (keep 90 days), records an open problem again at most every 30 min, sends it again per rule (`Repeat*Minutes`),
 sends notifications for enabled alert rules via INotifier, writes to Windows Event Log (source

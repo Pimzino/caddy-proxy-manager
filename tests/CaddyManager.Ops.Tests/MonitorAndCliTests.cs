@@ -52,6 +52,23 @@ public class MonitorTests
     }
 
     [Fact]
+    public async Task While_Caddy_stays_down_one_reminder_is_sent_per_hour()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = await TestApp.StartAsync(time: clock);
+        var monitor = app.Services.GetRequiredService<MonitorService>();
+        app.CaddyHost.Status = app.CaddyHost.Status with { State = CaddyRunState.Stopped, AdminReachable = false };
+        for (var tick = 0; tick < 5 * 120; tick++) // every 30 seconds for 5 hours
+        {
+            await monitor.TickAsync(CancellationToken.None);
+            clock.Advance(TimeSpan.FromSeconds(30));
+        }
+        await HttpExtensions.WaitUntilAsync(() => app.Services.GetRequiredService<EventSink>().PendingDispatches == 0);
+        Assert.Equal(5, app.Notifier!.Sent.Count(m => m.Subject.Contains("not running")));
+        Assert.Single(app.Notifier.Sent, m => m.Subject.Contains("gave up"));
+    }
+
+    [Fact]
     public async Task No_alert_when_stopped_intentionally_or_not_installed()
     {
         await using var app = await TestApp.StartAsync(o => o.CaddyDownThreshold = 1);
@@ -114,6 +131,28 @@ public class MonitorTests
         Assert.Equal(EventSeverity.Recovered, Events(app, "upstream:10.0.0.5:8080").Last().Severity);
         Assert.Equal(EventSeverity.Recovered, Events(app, "cert-expiry:c1").Last().Severity);
         Assert.Equal(EventSeverity.Recovered, Events(app, "readiness:firewall.tcp443").Last().Severity);
+    }
+
+    [Fact]
+    public async Task A_certificate_that_becomes_unreadable_is_reported_although_its_expiry_already_was()
+    {
+        await using var app = await TestApp.StartAsync(o => o.CertificateCheckInterval = TimeSpan.Zero);
+        var monitor = app.Services.GetRequiredService<MonitorService>();
+        var expiring = new CertificateInfo { Id = "c1", Kind = CertificateKind.Custom, Name = "shop", DaysRemaining = 5, NotAfter = DateTime.UtcNow.AddDays(5) };
+        app.Certificates.Certificates = [expiring];
+        await monitor.TickAsync(CancellationToken.None);
+        await HttpExtensions.WaitUntilAsync(() => app.Notifier!.Sent.Count == 1); // sent in the background: keep the order
+        app.Certificates.Certificates = [new CertificateInfo { Id = "c1", Kind = CertificateKind.Custom, Name = "shop", Error = "file not found" }];
+        await monitor.TickAsync(CancellationToken.None);
+        await HttpExtensions.WaitUntilAsync(() => app.Notifier!.Sent.Count == 2);
+        Assert.Contains("cannot be read", app.Notifier!.Sent.Last().Subject);
+        Assert.Single(Events(app, "cert-expiry:c1")); // still open: nobody knows whether it was renewed
+
+        await Task.Delay(5); // recoveries sort after the warnings
+        app.Certificates.Certificates = [expiring];
+        await monitor.TickAsync(CancellationToken.None);
+        Assert.Equal(EventSeverity.Recovered, Events(app, "cert-unreadable:c1").Last().Severity);
+        Assert.Single(Events(app, "cert-expiry:c1"));
     }
 
     [Theory]

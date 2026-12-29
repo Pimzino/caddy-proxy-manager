@@ -186,7 +186,7 @@ The alert rules decide which events are sent by e-mail and webhook. All rules ar
   - It applies to e-mail and webhooks alike, for each problem separately, and restarting the server does not start it again.
   - Certificates are checked every 6 hours, so a reminder for one can come up to 6 hours late after a restart.
   - A problem that gets worse, for example a certificate that expires, is sent straight away. So is one that comes back after it recovered.
-  - If no channel could deliver the alert, it is sent again the next time the problem is recorded.
+  - If no channel could deliver the alert, it is sent again the next time the problem is recorded. If only one of two channels failed, the alert is not sent again early.
 - **The other rules have no such setting.** A readiness failure, an offline server and a new version are sent once. A rejected configuration, a failed backup and a failed Caddy update are sent when they happen, at most once every 30 minutes for the same problem.
 - **Certificate expiry threshold.** **Warn this many days before expiry** appears when **Certificate expiring** is on. It accepts 1–365 days and defaults to 14. The Dashboard uses the same number for **expiring soon**.
 - **Not covered by any rule:** some events are recorded but never sent, for example traffic statistics problems and failed notifications. The [Events](events.md#event-reference) page lists the rule for every event.
