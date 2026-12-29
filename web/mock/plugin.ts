@@ -143,6 +143,12 @@ function audit(s: MockState, action: string, objectType: string, objectName?: st
 }
 
 /** Like ModelValidation.ProtectSecrets: passwords are never returned, and kept only for the same proxy URL. */
+/** Nothing listens on ports from 9100 up in the mock: saving such a PHP address warns like the server does. */
+function withPhpWarning<T extends { apply: ApplyResult }>(res: T, h: SiteHostFields): T {
+  const dead = h.php?.enabled ? (h.php.addresses ?? []).filter((a) => Number(a.split(':').pop()) >= 9100) : [];
+  return { ...res, apply: { ...res.apply, warnings: [...dead.map((a) => `PHP at ${a} cannot be reached: Connection refused. Until it answers, visitors get error 502 for PHP pages.`), ...(res.apply.warnings ?? [])] } };
+}
+
 function protectProxyPasswords(b: SiteHostFields, existing?: SiteHost) {
   const before = existing ? [existing.upstreamOptions, ...existing.locations.map((l) => l.upstreamOptions)] : [];
   for (const o of [b.upstreamOptions, ...b.locations.map((l) => l.upstreamOptions)]) {
@@ -444,6 +450,9 @@ const BLANK_HOST: SiteHostFields = {
   hstsSubdomains: false,
   hstsMaxAgeSeconds: 31536000,
   compression: true,
+  urlRules: [],
+  errorPages: [],
+  errorPagesForResponses: false,
   blockExploits: false,
   accessLog: false,
   accessLogLevels: [],
@@ -698,7 +707,7 @@ const routes: [string, string, Handler][] = [
       return h;
     });
     audit(s, 'created', 'host', b.domains[0]);
-    return ok(res);
+    return ok(withPhpWarning(res, b));
   }],
   ['PUT', '/api/hosts/:id', (c, s) => {
     requireRole(s, 'operator');
@@ -713,7 +722,7 @@ const routes: [string, string, Handler][] = [
       return h;
     });
     audit(s, 'updated', 'host', b.domains[0]);
-    return ok(res);
+    return ok(withPhpWarning(res, b));
   }],
   ['DELETE', '/api/hosts/:id', (c, s) => {
     requireRole(s, 'operator');

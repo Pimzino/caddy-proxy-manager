@@ -181,7 +181,7 @@ function validateCaddy(f: CaddySettingsInput, settings: CaddySettings): FieldErr
 /** Field keys the Caddy settings form shows next to a field; other server errors go to a summary. */
 const CADDY_FIELDS = [
   'acmeEmail', 'customAcmeDirectory', 'customAcmeRootPath', 'eabKeyId', 'disableTlsAlpnChallenge', 'httpPort', 'httpsPort', 'publicHttpsPort',
-  'bindAddresses', 'defaultRedirectUrl', 'trustedProxies', 'maxRequestHeaderKb', 'readIdleTimeoutSeconds', 'writeIdleTimeoutSeconds', 'readMinRateBytes', 'writeMinRateBytes', 'maxWriteChunkKb', 'certificateNames', 'keptRequestHeaders', 'proxyStatusName', 'accessLogRollDays',
+  'bindAddresses', 'defaultRedirectUrl', 'trustedProxies', 'maxRequestBodyKb', 'maxRequestHeaderKb', 'readIdleTimeoutSeconds', 'writeIdleTimeoutSeconds', 'readMinRateBytes', 'writeMinRateBytes', 'maxWriteChunkKb', 'certificateNames', 'keptRequestHeaders', 'proxyStatusName', 'accessLogRollDays',
   'accessLogHashedCookies',
   'logLevel', 'certificateStorePath', 'adminListen', 'serverOptionsJson',
   ...PLUGIN_FIELDS,
@@ -262,6 +262,7 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
         tracingHeaders: secretPayload(form.tracingHeaders),
         adminListen: form.adminListen.trim(),
         publicHttpsPort,
+        maxRequestBodyKb: optionalNumber(form.maxRequestBodyKb),
         maxRequestHeaderKb: optionalNumber(form.maxRequestHeaderKb),
         readIdleTimeoutSeconds: optionalNumber(form.readIdleTimeoutSeconds),
         writeIdleTimeoutSeconds: optionalNumber(form.writeIdleTimeoutSeconds),
@@ -449,6 +450,18 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
           >
             <Replicated locked={managed}>
               <div className="grid items-start gap-4 xl:grid-cols-3">
+                <Field
+                  label="Largest request body (KiB)"
+                  error={errors.maxRequestBodyKb}
+                  hint="Larger uploads are refused (413), unless a host has its own limit. 10240 is 10 MB."
+                >
+                  <NumberInput
+                    min={1}
+                    placeholder="No limit"
+                    value={form.maxRequestBodyKb}
+                    onValueChange={(v) => set('maxRequestBodyKb', Number.isNaN(v) ? null : v)}
+                  />
+                </Field>
                 <Field
                   label="Request header limit (KiB)"
                   error={errors.maxRequestHeaderKb}

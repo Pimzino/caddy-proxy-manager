@@ -101,6 +101,61 @@ public sealed class SignInE2ETests
         Assert.Contains("Remote_User", site.Requests[^1].Headers.Keys, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Login together with the website options of the same host. (1) a file, a redirect or a rewrite answers before the
+    /// login; (2) a rewrite into an exempt path removes the login; (3) refusals ignore the host's error pages, or an error
+    /// page lets the request go on; (4) CONTROL: signed in, the rules and files work.
+    /// </summary>
+    [CaddyFact]
+    public async Task Login_comes_before_files_and_url_rules_and_refusals_use_the_error_pages()
+    {
+        await using var service = await ServiceAsync();
+        var list = new AccessList { Id = "l", Name = "SSO", BypassPaths = ["/public/*"], SignIn = Service(service.Port) };
+        using var c = new LiveCaddy();
+        var root = Directory.CreateDirectory(Path.Combine(c.S.Paths.DataDir, "..", "site-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "secret.txt"), "secret");
+            Directory.CreateDirectory(Path.Combine(root, "public"));
+            File.WriteAllText(Path.Combine(root, "public", "open.txt"), "open");
+            c.S.Store.Col<AccessList>().Insert(list);
+            c.Add(new SiteHost
+            {
+                Kind = HostKind.Static, Domains = ["app.test"], Tls = TlsMode.None, RootPath = root, AccessListId = "l", ErrorPagesForResponses = true,
+                UrlRules =
+                [
+                    new UrlRule { Paths = ["/moved"], Action = UrlRuleAction.Redirect, Target = "/secret.txt" },
+                    new UrlRule { Paths = ["/go"], Target = "/secret.txt" },
+                    new UrlRule { Paths = ["/shortcut"], Target = "/public/open.txt" },
+                ],
+                ErrorPages = [new ErrorPage { Status = "403", Body = "page 403" }, new ErrorPage { Status = "5xx", Body = "page 5xx" }],
+            });
+            await c.StartAsync();
+            await c.ApplyAsync();
+            string[] closed = ["/secret.txt", "/moved", "/go", "/shortcut", "/missing"];
+            foreach (var path in closed) Assert.Equal((401, "please sign in"), await Get(path)); // (1)(2)
+            Assert.Equal((200, "open"), await Get("/public/open.txt"));
+            Assert.Equal((200, "secret"), await Get("/secret.txt", "s=alice")); // (4)
+            Assert.Equal((200, "secret"), await Get("/go", "s=alice"));
+            Assert.Equal(302, (await Get("/moved", "s=alice")).Status);
+
+            await ChangeAsync(c, list, l => l.SignIn = Service(service.Port, s => s.AcceptedStatus = 202));
+            foreach (var path in closed) Assert.Equal((403, "page 403"), await Get(path, "s=alice")); // (3)
+            await ChangeAsync(c, list, l => l.SignIn = Service(Net.FreeTcpPort(), s => s.TimeoutSeconds = 5));
+            foreach (var path in closed) Assert.Equal((502, "page 5xx"), await Get(path, "s=alice"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        async Task<(int Status, string Body)> Get(string path, string? cookie = null)
+        {
+            var r = cookie is null ? await c.HttpAsync("app.test", path) : await c.HttpAsync("app.test", path, ("Cookie", cookie));
+            return (r.Status, r.Body);
+        }
+    }
+
     private static JsonArray HostRoutes(JsonNode config) =>
         config["apps"]!["http"]!["servers"]!["srv1"]!["routes"]![0]!["handle"]!.AsArray().First(h => h!["handler"]!.GetValue<string>() == "subroute")!["routes"]!.AsArray();
 

@@ -305,6 +305,104 @@ export interface AccessLogField {
   value: string;
 }
 
+/** PHP of a static site (Core Models/WebsiteOptions.cs). While this exists, scripts are never sent as text, also when it is off. */
+export interface PhpOptions {
+  enabled: boolean;
+  addresses: string[];
+  rootPath?: string | null;
+  index?: string | null;
+  frontController: boolean;
+  extensions: string[];
+  env: Record<string, string>;
+  dialTimeoutSeconds?: number | null;
+  readTimeoutSeconds?: number | null;
+  writeTimeoutSeconds?: number | null;
+  requestBuffersKb?: number | null;
+  logErrors: boolean;
+  resolveRootSymlink: boolean;
+}
+
+export interface WebsiteFileOptions {
+  precompressed: string[];
+  indexNames: string[];
+  hidden: string[];
+  canonicalUris?: boolean | null;
+  etagExtensions: string[];
+  statusCode?: number | null;
+  browseSort?: string | null;
+  browseDescending: boolean;
+  browseLimit?: number | null;
+  browseRevealSymlinks: boolean;
+  browseTemplatePath?: string | null;
+}
+
+export interface TemplateOptions {
+  enabled: boolean;
+  mimeTypes: string[];
+  openDelimiter?: string | null;
+  closeDelimiter?: string | null;
+}
+
+export interface CompressionOptions {
+  encodings: string[];
+  gzipLevel?: number | null;
+  zstdLevel?: string | null;
+  zstdChecksum?: boolean | null;
+  minLengthBytes?: number | null;
+  contentTypes: string[];
+}
+
+export type ErrorPageKind = 'text' | 'file' | 'redirect';
+export interface ErrorPage {
+  /** "404", "502,503", "4xx", "5xx", separated by commas. */
+  status: string;
+  kind: ErrorPageKind;
+  body?: string | null;
+  contentType: string;
+  filePath?: string | null;
+  redirectUrl?: string | null;
+  responseStatus?: number | null;
+}
+
+export type UrlRuleAction = 'rewrite' | 'redirect' | 'respond';
+/** The first rule whose conditions all match is used. */
+export interface UrlReplacement {
+  regex: boolean;
+  find: string;
+  replace: string;
+  limit?: number | null;
+}
+
+export interface QueryChange {
+  kind: 'add' | 'rename' | 'replace';
+  /** replace: "*" = every parameter. */
+  name: string;
+  /** add: the value; rename: the new name; replace: the new text. */
+  value: string;
+  /** replace only. */
+  find?: string | null;
+  regex: boolean;
+}
+
+export interface UrlRule {
+  paths: string[];
+  pathRegex?: string | null;
+  methods: string[];
+  headers: Record<string, string>;
+  query: Record<string, string>;
+  action: UrlRuleAction;
+  target?: string | null;
+  statusCode?: number | null;
+  body?: string | null;
+  stripPrefix?: string | null;
+  stripSuffix?: string | null;
+  /** A plain text is replaced in path and query, a regular expression in the path. limit (texts only): null/absent = all. */
+  replacements: UrlReplacement[];
+  queryChanges: QueryChange[];
+  setQuery: Record<string, string>;
+  deleteQuery: string[];
+}
+
 export interface SiteHostFields {
   kind: HostKind;
   enabled: boolean;
@@ -322,6 +420,13 @@ export interface SiteHostFields {
   hstsSubdomains: boolean;
   hstsMaxAgeSeconds: number;
   compression: boolean;
+  compressionOptions?: CompressionOptions | null;
+  /** Largest request body in KiB; 0 = no limit for this host, null/absent = the value from Settings › Caddy. */
+  maxRequestBodyKb?: number | null;
+  urlRules: UrlRule[];
+  errorPages: ErrorPage[];
+  /** Also replace error responses of the backend, PHP or a custom route. */
+  errorPagesForResponses: boolean;
   accessListId?: string | null;
   /** Client certificates of visitors; null/absent = not asked for. */
   clientCertificates?: ClientCertificateOptions | null;
@@ -365,6 +470,9 @@ export interface SiteHostFields {
   /** Go time layout of plain-text directory listings (Caddy v2.11.9+ browse plain_time_format); null = Caddy's default. */
   browsePlainTimeFormat?: string | null;
   spaFallback: boolean;
+  php?: PhpOptions | null;
+  files?: WebsiteFileOptions | null;
+  templates?: TemplateOptions | null;
 
   responseStatus: number;
   responseBody?: string | null;
@@ -557,6 +665,10 @@ export interface CaddySettings {
   defaultSite: DefaultSiteBehavior;
   defaultRedirectUrl?: string | null;
   trustedProxies: string[];
+  /** Largest request body in KiB for hosts without their own limit; null/absent = no limit. */
+  maxRequestBodyKb?: number | null;
+  /** Error pages of every host, after its own ones. */
+  errorPages: ErrorPage[];
   /** Largest request line plus headers Caddy accepts, in KiB; null/absent = Caddy default (16 KiB since v2.11.6). */
   maxRequestHeaderKb?: number | null;
   /** Abort an upload that makes no progress for this many seconds; null/absent = Caddy default (60). Caddy v2.11.6+. */

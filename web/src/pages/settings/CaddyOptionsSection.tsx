@@ -2,13 +2,14 @@ import { countSet, OptionFields, OptionGroup, type OptionField } from '@/compone
 import { SecretInput } from '@/components/SecretInput';
 import { Field, FormSection } from '@/components/ui';
 import type { CaddySettings, CaddySettingsInput } from '@/api/types';
+import { ErrorPagesEditor } from '@/pages/hosts/WebsiteOptionsEditor';
 import type { FieldErrors } from '@/lib/validation';
 import { ACME_SERVER_FIELDS, CERTIFICATE_FIELDS, INTERNAL_CA_FIELDS, LOG_FIELDS, SERVER_FIELDS, TLS_FIELDS, TRACING_FIELDS } from './caddyOptions';
 
 type GroupKey = 'tls' | 'certificates' | 'internalCa' | 'server' | 'logs' | 'tracing';
 
 /** Form fields of this section (the errors of their members are shown here). */
-export const OPTION_FIELDS: string[] = ['tls', 'certificates', 'internalCa', 'server', 'logs', 'tracing', 'tracingHeaders'];
+export const OPTION_FIELDS: string[] = ['tls', 'certificates', 'internalCa', 'server', 'logs', 'tracing', 'tracingHeaders', 'errorPages'];
 
 const GROUPS: { key: GroupKey; title: string; summary: string; fields: OptionField[]; ignore?: string[] }[] = [
   { key: 'tls', title: 'TLS', summary: 'versions, ciphers, Encrypted ClientHello, on-demand certificates', fields: TLS_FIELDS },
@@ -57,6 +58,9 @@ export function CaddyOptionsSection({
           </OptionGroup>
         );
       })}
+      <OptionGroup title="Error pages" summary="for every host, after its own ones" count={form.errorPages.length} error={Object.keys(errors).some((k) => k.startsWith('errorPages'))}>
+        <ErrorPagesEditor pages={form.errorPages} onChange={(pages) => set('errorPages', pages)} errors={errors} disabled={disabled} />
+      </OptionGroup>
     </FormSection>
   );
 }

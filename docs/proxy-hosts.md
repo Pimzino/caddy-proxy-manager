@@ -174,7 +174,7 @@ The options apply to the host's own upstreams. A [location](host-options.md#loca
 
 - `POST` and `PATCH` cannot be selected. The backend may already have carried out the request when the connection broke, for example placed an order.
 - A request with a body can only be sent again when all of it fits into the **Request buffer** (see [Streaming and buffers](#streaming-and-buffers)).
-- When every attempt ends with one of the chosen status codes, the client gets that code with an empty page from Caddy, not the backend's error page.
+- When every attempt ends with one of the chosen status codes, the client gets that code from Caddy, not the backend's error page: with your own [error page](host-options.md#error-pages) if the host has one, otherwise empty.
 
 ### Passive health check
 
@@ -182,6 +182,8 @@ With **Count failed requests** on, Caddy takes an upstream out of rotation after
 
 > [!WARNING]
 > Visitors can trigger this check. A request that makes a healthy backend drop the connection counts as a failure of that backend, and of the next one when it is retried. Someone who repeats such a request can take every upstream out, and the host answers `503` until the failures are forgotten. Prefer the active health check.
+>
+> An upload that does not state its length and turns out larger than **Largest request body** counts as a failure as well, because Caddy cuts it off on its way to the backend.
 
 | Field | Default | Description |
 |---|---|---|

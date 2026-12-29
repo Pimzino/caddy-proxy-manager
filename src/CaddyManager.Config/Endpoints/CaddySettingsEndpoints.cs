@@ -95,6 +95,9 @@ internal static class SettingsEndpoints
         if (ModelValidation.Validate(next, merged.Plain.AcmeIssuerJson, ui) is { } problem) return PreparedChange.Stop(problem);
         if (OptionsValidation.TracingHeadersError(merged.Plain.TracingHeaders) is { } headersError)
             return PreparedChange.Stop(ApiResults.BadRequest(headersError, new Dictionary<string, string[]> { ["tracingHeaders"] = [headersError] }));
+        foreach (var (field, path) in WebsiteValidation.PublishedFiles(next.ErrorPages))
+            if (CaddyStorage.StaticRootProblem(WebsiteValidation.FolderOf(path), next, paths) is { } fileProblem)
+                return PreparedChange.Stop(ApiResults.BadRequest(fileProblem.Message, new Dictionary<string, string[]> { [field] = [fileProblem.Message] }));
         if (HostsNeedingPermission(store, next) is { Count: > 0 } onDemand)
         {
             var message = $"These hosts obtain certificates on demand and need the permission URL: {string.Join(", ", onDemand)}.";
@@ -371,6 +374,7 @@ internal static class SettingsEndpoints
         next.KeptRequestHeaders = (next.KeptRequestHeaders ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         next.CertificateNames = (next.CertificateNames ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => NetUtil.NormalizeDomain(x) ?? x.Trim()).Distinct().ToList();
         OptionsValidation.Normalize(next);
+        WebsiteValidation.Normalize(next);
         next.AcmeEmail = next.AcmeEmail?.Trim() ?? "";
         next.AdminListen = next.AdminListen?.Trim() ?? "";
         next.LogLevel = next.LogLevel?.Trim().ToLowerInvariant() ?? "info";

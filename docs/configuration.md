@@ -104,9 +104,14 @@ The hosts are created together and applied. If any draft is invalid, or a domain
 | `reverse_proxy` | A proxy host with its upstreams, load balancing and retries, active and passive health checks, request headers (including `Host`), HTTPS upstreams, and the `http` and NTLM transports with their timeouts, limits, TLS, DNS servers and proxy. `dynamic a`, `dynamic srv` and `dynamic multi`, `rewrite`, `method`, buffers and stream options are included. |
 | `handle_path` or `handle` with a path and `reverse_proxy` | A location of the proxy host. |
 | `redir` | A redirect with code 301, 302, 303, 307 or 308. A target ending in `{uri}` keeps the path. |
-| `file_server` with `root`, `browse` | A static site. `plain_time_format` in `browse` becomes **Time format of plain-text listings**. `try_files` for a single-page app becomes the SPA fallback. |
+| `file_server` with `root`, `browse` | A static site with its file and listing options. `try_files` for a single-page app becomes the SPA fallback. |
+| `php_fastcgi` with `file_server` | PHP of the static site. A `try_files` of its own or `index off` keeps it as advanced routes. |
+| `templates` | Templates of the static site. |
+| `redir`, `rewrite`, `uri` and `respond` with a path, method, header or query matcher | Rules under **Rewrites and redirects**. A Caddyfile applies several `uri` lines one after another, but a host uses one rule. Lines in a row with the same matcher become one rule when Caddy would make their changes in the same order; otherwise what follows the first rewrite is kept as an advanced route. |
+| `request_body` with `max_size` | The largest request body, rounded up to whole KiB. |
+| `handle_errors` with `respond`, `redir`, or `rewrite` and `file_server` | Error pages. |
 | `respond` | A custom response with status, body and content type. |
-| `encode` | Compression on. |
+| `encode` | Compression on, with its levels, formats, smallest size and content types. |
 | `header` (response headers) | Response header rules. |
 | `log` | Access log on. |
 | `log_level` with a path matcher, or without a matcher | Rules under **Log level by path**. A `log_level` without a matcher becomes a rule for `*`. Caddy lets the last matching line win, so the rules are listed in reverse order. |
@@ -125,7 +130,7 @@ Sites served over HTTPS get ACME certificates. A site that is also served over p
 - `tls_automate_names` and `proxy_status_name`: the warning names the values, so that you can enter them in **Settings › Caddy** under **Certificates without a site** and **Proxy-Status name**.
 - ACME settings (e-mail, CA, DNS challenge). Set them in [ACME settings](acme.md).
 - Certificate files from `tls <cert> <key>`: the draft uses ACME, and its notes tell you to add the files under [Certificates](certificates.md) and switch the host to custom TLS.
-- Options of `reverse_proxy`, `file_server`, `browse` and health checks that have no field in the manager, for example `lb_retry_match` with an expression, and CA or client certificate files for upstreams. They are ignored with a warning. Times must be whole seconds, except those the console shows in milliseconds.
+- Options of `reverse_proxy`, `file_server` (such as `pass_thru`) and health checks that have no field in the manager, for example `lb_retry_match` with an expression, and CA or client certificate files for upstreams. They are ignored with a warning. Times must be whole seconds, except those the console shows in milliseconds.
 
 Client certificates (`client_auth`) become the host's own setting. If their trusted certificates cannot be taken over, the draft cannot be saved until you enter them. Other handlers of a site, `basic_auth` and `forward_auth`, are kept as the draft's advanced routes (custom JSON routes that run before the host's main handler), so that a protected site stays protected. A warning asks you to review them; consider replacing `basic_auth` with an [access list](access-lists.md).
 

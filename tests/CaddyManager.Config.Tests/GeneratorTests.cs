@@ -250,6 +250,15 @@ public sealed class GeneratorTests : IDisposable
         Assert.False(cfg["apps"]!["pki"]!["certificate_authorities"]!["local"]!["install_trust"]!.GetValue<bool>());
     }
 
+    [Theory]
+    [InlineData(@"D:\sites\tpl\list.html", "D:/sites/tpl/list.html")]
+    [InlineData(@"\\files\web\list.html", "//files/web/list.html")]
+    public void Listing_template_is_written_with_forward_slashes(string path, string expected)
+    {
+        var host = new SiteHost { Kind = HostKind.Static, Domains = ["files.example.com"], Tls = TlsMode.None, RootPath = @"D:\sites\www", Browse = true, Files = new WebsiteFileOptions { BrowseTemplatePath = path } };
+        Assert.Contains($"\"template_file\":\"{expected}\"", Gen(hosts: [host]).Config.ToJsonString());
+    }
+
     [Fact]
     public void Exact_name_keeps_its_issuer_when_another_hosts_wildcard_covers_it()
     {

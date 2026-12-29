@@ -37,6 +37,7 @@ export const docGroups: DocGroup[] = [
       { slug: 'proxy-hosts', label: 'Proxy hosts', appRoutes: ['/hosts/proxy', '/hosts'] },
       { slug: 'redirects', label: 'Redirects', appRoutes: ['/hosts/redirect'] },
       { slug: 'static-sites', label: 'Static sites', appRoutes: ['/hosts/static'] },
+      { slug: 'php', label: 'PHP sites' },
       { slug: 'custom-responses', label: 'Custom responses', appRoutes: ['/hosts/response'] },
       { slug: 'host-options', label: 'TLS, access, headers & advanced' },
       { slug: 'streams', label: 'Streams (TCP/UDP)', appRoutes: ['/streams'] },

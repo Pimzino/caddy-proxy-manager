@@ -88,6 +88,7 @@ Limits that Caddy applies to every request on every site, and the request header
 
 | Field | Default | Description |
 |---|---|---|
+| Largest request body (KiB) | empty | Larger uploads are refused with `413`. Empty means no limit. A host can have [its own limit](host-options.md#largest-request-body). |
 | Request header limit (KiB) | empty (16) | The largest request line and headers together that Caddy accepts. `4` to `1024`. |
 | Upload idle timeout (seconds) | empty (60) | How long a request body may stop arriving before Caddy aborts the request. `1` to `3600`. |
 | Download idle timeout (seconds) | empty (60) | How long a client may stop reading a response before Caddy aborts it. `1` to `3600`. |

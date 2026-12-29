@@ -1,0 +1,2427 @@
+{
+  "http_port": 80,
+  "https_port": 443,
+  "servers": {
+    "srv0": {
+      "listen": [
+        ":443"
+      ],
+      "routes": [
+        {
+          "match": [
+            {
+              "host": [
+                "proxy.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "Strict-Transport-Security": [
+                            "max-age=31536000"
+                          ],
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "upstreams": [
+                        {
+                          "dial": "10.0.0.8:8080"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "redirect.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "Strict-Transport-Security": [
+                            "max-age=31536000"
+                          ],
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 301,
+                      "headers": {
+                        "Location": [
+                          "https://target.example.com{http.request.uri}"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "response.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "Strict-Transport-Security": [
+                            "max-age=31536000"
+                          ],
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "x",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "static.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "Strict-Transport-Security": [
+                            "max-age=31536000"
+                          ],
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden",
+                        "pattern": "(?i)(/\\.|/web\\.config[. ]*$)"
+                      },
+                      "not": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden_wk",
+                        "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/.well-known/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www"
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www",
+                      "hide": [
+                        ".*"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 404,
+              "body": "404 Not Found\n",
+              "headers": {
+                "Content-Type": [
+                  "text/plain; charset=utf-8"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "automatic_https": {
+        "disable_redirects": true,
+        "skip": [
+          "dot.example.com",
+          "empty.example.com",
+          "missing-list.example.com",
+          "plain-proxy.example.com",
+          "plain-redirect.example.com",
+          "plain-response.example.com",
+          "plain-static.example.com",
+          "spa.example.com"
+        ]
+      },
+      "logs": {},
+      "protocols": [
+        "h1",
+        "h2"
+      ],
+      "errors": {
+        "routes": [
+          {
+            "match": [
+              {
+                "host": [
+                  "proxy.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "Strict-Transport-Security": [
+                      "max-age=31536000"
+                    ],
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          },
+          {
+            "match": [
+              {
+                "host": [
+                  "redirect.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "Strict-Transport-Security": [
+                      "max-age=31536000"
+                    ],
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          },
+          {
+            "match": [
+              {
+                "host": [
+                  "response.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "Strict-Transport-Security": [
+                      "max-age=31536000"
+                    ],
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          },
+          {
+            "match": [
+              {
+                "host": [
+                  "static.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "Strict-Transport-Security": [
+                      "max-age=31536000"
+                    ],
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          }
+        ]
+      }
+    },
+    "srv1": {
+      "listen": [
+        ":80"
+      ],
+      "routes": [
+        {
+          "match": [
+            {
+              "host": [
+                "dot.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden",
+                        "pattern": "(?i)(/\\.|/web\\.config[. ]*$)"
+                      },
+                      "not": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden_wk",
+                        "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/.well-known/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/.www"
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/.www"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "empty.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 503,
+                      "body": "503 Service Unavailable - no root folder configured",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "missing-list.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden",
+                        "pattern": "(?i)(/\\.|/web\\.config[. ]*$)"
+                      },
+                      "not": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden_wk",
+                        "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/.well-known/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www"
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www",
+                      "hide": [
+                        ".*"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "plain-proxy.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "upstreams": [
+                        {
+                          "dial": "10.0.0.8:8080"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "plain-redirect.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 301,
+                      "headers": {
+                        "Location": [
+                          "https://target.example.com{http.request.uri}"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "plain-response.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "x",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "plain-static.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden",
+                        "pattern": "(?i)(/\\.|/web\\.config[. ]*$)"
+                      },
+                      "not": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden_wk",
+                        "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/.well-known/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www"
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www",
+                      "hide": [
+                        ".*"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "proxy.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "reverse_proxy",
+                      "upstreams": [
+                        {
+                          "dial": "10.0.0.8:8080"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "redirect.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 301,
+                      "headers": {
+                        "Location": [
+                          "https://target.example.com{http.request.uri}"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "response.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "x",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "spa.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden",
+                        "pattern": "(?i)(/\\.|/web\\.config[. ]*$)"
+                      },
+                      "not": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden_wk",
+                        "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "file": {
+                        "root": "/srv/www",
+                        "try_files": [
+                          "{http.request.uri.path}",
+                          "{http.request.uri.path}/",
+                          "/index.html"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "rewrite",
+                      "uri": "{http.matchers.file.relative}"
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/.well-known/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www"
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www",
+                      "hide": [
+                        ".*"
+                      ],
+                      "browse": {
+                        "plain_time_format": "2006-01-02"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "match": [
+            {
+              "host": [
+                "static.example.com"
+              ]
+            }
+          ],
+          "handle": [
+            {
+              "handler": "subroute",
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "subroute",
+                      "routes": [
+                        {
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "deny"
+                            }
+                          ]
+                        },
+                        {
+                          "match": [
+                            {
+                              "remote_ip": {
+                                "ranges": [
+                                  "192.0.2.0/24"
+                                ]
+                              }
+                            }
+                          ],
+                          "handle": [
+                            {
+                              "handler": "vars",
+                              "cpm_ip": "allow"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "vars": {
+                        "cpm_ip": [
+                          "deny"
+                        ]
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_exploit_path",
+                        "pattern": "(?i)((^|[/\\\\])(\\.\\.|%2e%2e)([/\\\\]|%2f|%5c|$)|/\\.(git|svn|hg|env)(/|$)|/etc/passwd|/proc/self/environ|/wp-config\\.php)"
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri.query}": {
+                          "name": "cpm_exploit_query",
+                          "pattern": "(?i)(union.*select.*\\(|union.*all.*select|concat.*\\(|[a-z0-9_]=http://|[a-z0-9_]=(\\.\\.//?)+|(<|%3c).*script.*(>|%3e)|globals(=|\\[|%[0-9a-z]{0,2})|_request(=|\\[|%[0-9a-z]{0,2})|proc/self/environ|mosconfig_[a-z_]{1,21}(=|%3d)|base64_(en|de)code\\(.*\\))"
+                        }
+                      }
+                    },
+                    {
+                      "vars_regexp": {
+                        "{http.request.uri}": {
+                          "name": "cpm_exploit_raw",
+                          "pattern": "(?i)^[^?]*(/|\\\\|%2f|%5c|%252f|%255c)(\\.|%2e|%252e){2}(/|\\\\|%2f|%5c|%252f|%255c|;|\\?|$)"
+                        }
+                      }
+                    },
+                    {
+                      "header_regexp": {
+                        "User-Agent": {
+                          "name": "cpm_exploit_ua",
+                          "pattern": "(?i)(sqlmap|nikto|masscan|wpscan|acunetix|netsparker|zgrab|dirbuster|havij|nessus|openvas)"
+                        }
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 403,
+                      "body": "403 Forbidden",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "headers",
+                      "response": {
+                        "set": {
+                          "X-Site": [
+                            "1"
+                          ]
+                        },
+                        "deferred": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "encode",
+                      "encodings": {
+                        "gzip": {},
+                        "zstd": {}
+                      },
+                      "prefer": [
+                        "zstd",
+                        "gzip"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/x"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "body": "x"
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden",
+                        "pattern": "(?i)(/\\.|/web\\.config[. ]*$)"
+                      },
+                      "not": [
+                        {
+                          "path": [
+                            "/.well-known/*"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "path_regexp": {
+                        "name": "cpm_hidden_wk",
+                        "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path": [
+                        "/.well-known/*"
+                      ]
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www"
+                    }
+                  ],
+                  "terminal": true
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "file_server",
+                      "root": "/srv/www",
+                      "hide": [
+                        ".*"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "terminal": true
+        },
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 404,
+              "body": "404 Not Found\n",
+              "headers": {
+                "Content-Type": [
+                  "text/plain; charset=utf-8"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "logs": {},
+      "protocols": [
+        "h1"
+      ],
+      "errors": {
+        "routes": [
+          {
+            "match": [
+              {
+                "host": [
+                  "proxy.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          },
+          {
+            "match": [
+              {
+                "host": [
+                  "redirect.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          },
+          {
+            "match": [
+              {
+                "host": [
+                  "response.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          },
+          {
+            "match": [
+              {
+                "host": [
+                  "static.example.com"
+                ]
+              }
+            ],
+            "handle": [
+              {
+                "handler": "headers",
+                "response": {
+                  "set": {
+                    "X-Site": [
+                      "1"
+                    ]
+                  }
+                }
+              }
+            ],
+            "terminal": true
+          }
+        ]
+      }
+    }
+  }
+}
+Host 'empty.example.com': static site has no root folder; requests receive 503.
+Host 'missing-list.example.com' references an access list that no longer exists; all requests are denied.
+{
+  "http_port": 80,
+  "https_port": 443,
+  "servers": {
+    "srv1": {
+      "listen": [
+        ":80"
+      ],
+      "routes": [
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "abort": true
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "logs": {},
+      "protocols": [
+        "h1"
+      ]
+    }
+  }
+}
+
+{
+  "http_port": 80,
+  "https_port": 443,
+  "servers": {
+    "srv1": {
+      "listen": [
+        ":80"
+      ],
+      "routes": [
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 302,
+              "headers": {
+                "Location": [
+                  "https://example.com"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "logs": {},
+      "protocols": [
+        "h1"
+      ]
+    }
+  }
+}
+
+{
+  "http_port": 80,
+  "https_port": 443,
+  "servers": {
+    "srv1": {
+      "listen": [
+        ":80"
+      ],
+      "routes": [
+        {
+          "handle": [
+            {
+              "handler": "static_response",
+              "status_code": 200,
+              "body": "Caddy works! This server is managed by Caddy Proxy Manager, but no site is configured for this host name.\n",
+              "headers": {
+                "Content-Type": [
+                  "text/plain; charset=utf-8"
+                ]
+              }
+            }
+          ],
+          "terminal": true
+        }
+      ],
+      "logs": {},
+      "protocols": [
+        "h1"
+      ]
+    }
+  }
+}
+

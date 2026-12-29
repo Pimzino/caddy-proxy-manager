@@ -161,7 +161,7 @@ Caddy `v2.11.8` also answers requests with an invalid host name, such as `..` or
 
 ## Caddyfiles behave differently after updating to Caddy v2.11.9
 
-Caddy `v2.11.9` changes how some Caddyfile directives work. Hosts that the console manages are not affected. In [Caddyfile mode](configuration.md#caddyfile-mode), in [Import Caddyfile](configuration.md#import-a-caddyfile) and in **Custom Caddy routes**, check:
+Caddy `v2.11.9` changes how some Caddyfile directives work. Hosts that the console manages are not affected, except that static sites with [PHP](php.md) answer `400` to the script paths below. In [Caddyfile mode](configuration.md#caddyfile-mode), in [Import Caddyfile](configuration.md#import-a-caddyfile) and in **Custom Caddy routes**, check:
 
 - Two site blocks for the same name, such as `example.com` and `example.com:443`, that set different `client_auth` in their `tls` blocks. Caddy used to keep one of them and drop the other, which could drop a client certificate requirement. Now the Caddyfile is refused with "conflicting client auth configuration". Give both blocks the same `client_auth`, or set it in one block only.
 - `try_files` with `{path}`: a request that ends in `/`, such as `/wp-admin/`, no longer matches the folder through `{path}`. List `{path}/` as well, for example `try_files {path} {path}/ /index.html`. The console's **Single-page application fallback** already does this.

@@ -60,6 +60,7 @@ public static partial class ModelValidation
         NormalizeClientCertificates(h);
         if (h.Tls != TlsMode.Acme) h.AcmeChallenge = HostAcmeChallenge.Default;
         OptionsValidation.Normalize(h);
+        WebsiteValidation.Normalize(h);
     }
 
     /// <summary>Validator that prefixes field names (e.g. "hosts[2]." for bulk imports).</summary>
@@ -100,6 +101,7 @@ public static partial class ModelValidation
         if (h.AccessLogLevels.Count > CaddyConfigGenerator.MaxAccessLogLevelRules)
             v.Add("accessLogLevels", $"At most {CaddyConfigGenerator.MaxAccessLogLevelRules} log level rules per host.");
         OptionsValidation.ValidateHost(h, store.GetSettings<CaddySettings>(), v.Add);
+        WebsiteValidation.ValidateHost(h, v.Add);
         var levelPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < h.AccessLogLevels.Count; i++)
         {
@@ -321,6 +323,7 @@ public static partial class ModelValidation
         }
         CaddyConfigGenerator.DnsProviderName(issuerExtra, out var hasDnsChallenge);
         OptionsValidation.Validate(s, ui, v);
+        WebsiteValidation.Validate(s, v);
         if (!NetUtil.IsValidPort(s.HttpPort)) v.Add("httpPort", "HTTP port must be 1-65535.");
         if (!NetUtil.IsValidPort(s.HttpsPort)) v.Add("httpsPort", "HTTPS port must be 1-65535.");
         if (s.HttpPort == s.HttpsPort) v.Add("httpsPort", "HTTP and HTTPS ports must differ.");

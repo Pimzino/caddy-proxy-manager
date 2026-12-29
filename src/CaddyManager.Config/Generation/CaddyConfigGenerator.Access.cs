@@ -51,7 +51,7 @@ public static partial class CaddyConfigGenerator
             if ((SignInFieldProblem(service)?.Message ?? ctx.Input.EndpointGuard?.Check(service.Host, service.Port)) is { } problem)
             {
                 ctx.Warn($"Access list '{al.Name}': the sign-in service cannot be used: {problem} All requests to '{site.Domains[0]}' are denied.");
-                routes.Add(new JsonObject { ["handle"] = new JsonArray(Forbidden()) });
+                routes.Add(new JsonObject { ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)) });
                 return hasAuth && !al.PassAuthToUpstream;
             }
         }
@@ -95,7 +95,7 @@ public static partial class CaddyConfigGenerator
         {
             var denied = new JsonObject { ["vars"] = new JsonObject { [IpVar] = new JsonArray("deny") } };
             if (certificate) denied["not"] = new JsonArray(HasClientCertificate());
-            routes.Add(new JsonObject { ["match"] = new JsonArray(denied), ["handle"] = new JsonArray(Forbidden()) });
+            routes.Add(new JsonObject { ["match"] = new JsonArray(denied), ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)) });
         }
         if (certificate) skipLogin.Add(HasClientCertificate());
         if (hasLogin && BypassMatcher(al) is { } bypass) skipLogin.Add(bypass);
@@ -109,11 +109,11 @@ public static partial class CaddyConfigGenerator
                 routes.Add(new JsonObject
                 {
                     ["match"] = new JsonArray(new JsonObject { ["path"] = StringArray([pages.TrimEnd('/'), pages.TrimEnd('/') + "/*"]) }),
-                    ["handle"] = new JsonArray(SignInProxy(service, verify: false, stripAuthorization: hasAuth)),
+                    ["handle"] = new JsonArray(SignInProxy(service, verify: false, stripAuthorization: hasAuth, ctx)),
                 });
             var except = skipLogin.DeepClone().AsArray();
             if (either) except.Add(HeaderPattern("cpm_basic", BasicAuthorization));
-            routes.Add(LoginRoute(except, null, SignInProxy(service, verify: true, stripAuthorization: hasAuth)));
+            routes.Add(LoginRoute(except, null, SignInProxy(service, verify: true, stripAuthorization: hasAuth, ctx)));
         }
         return hasAuth && !al.PassAuthToUpstream;
     }
@@ -324,7 +324,7 @@ public static partial class CaddyConfigGenerator
     /// forward_auth directive expands to, or for the service's own pages below ServicePath.
     /// https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/forwardauth/caddyfile.go
     /// </summary>
-    private static JsonObject SignInProxy(SignInService s, bool verify, bool stripAuthorization)
+    private static JsonObject SignInProxy(SignInService s, bool verify, bool stripAuthorization, Ctx ctx)
     {
         var https = s.Scheme == UpstreamScheme.Https;
         var transport = new JsonObject { ["protocol"] = "http" };
@@ -388,7 +388,7 @@ public static partial class CaddyConfigGenerator
         var responses = new JsonArray { new JsonObject { ["match"] = accepted, ["routes"] = good } };
         // A positive answer that lacks what was asked for is no sign-in (for example the service's home page).
         if (accepted.Count > 1 || s.AcceptedStatus is not null)
-            responses.Add(new JsonObject { ["match"] = new JsonObject { ["status_code"] = new JsonArray(2) }, ["routes"] = new JsonArray(new JsonObject { ["handle"] = new JsonArray(Forbidden()) }) });
+            responses.Add(new JsonObject { ["match"] = new JsonObject { ["status_code"] = new JsonArray(2) }, ["routes"] = new JsonArray(new JsonObject { ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)) }) });
         if (Text(s.SignInUrl) is { } url)
         {
             // Only pages a person opens are redirected: scripts and API clients get the service's 401.
@@ -482,12 +482,12 @@ public static partial class CaddyConfigGenerator
         ClientAuthentication(site, ctx, out var broken);
         if (broken)
         {
-            routes.Add(new JsonObject { ["handle"] = new JsonArray(Forbidden()) });
+            routes.Add(new JsonObject { ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)) });
             return;
         }
         // The handshake already refuses visitors without a certificate; this covers plain HTTP (Force HTTPS off), which has none.
         if (o.Mode is VisitorCertificateMode.Required or VisitorCertificateMode.RequiredUnchecked)
-            routes.Add(new JsonObject { ["match"] = new JsonArray(NoClientCertificate()), ["handle"] = new JsonArray(Forbidden()) });
+            routes.Add(new JsonObject { ["match"] = new JsonArray(NoClientCertificate()), ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)) });
         // An unchecked certificate can say anything.
         if (headers.Count == 0 || !o.Checked || plainHttp) return;
         foreach (var (name, field) in headers)

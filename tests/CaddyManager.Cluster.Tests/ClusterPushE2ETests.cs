@@ -51,7 +51,7 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
             // The optional Caddy settings travel with it: nested values, and a secret the node encrypts with its own key.
             await P.Api.PutAsJsonAsync("api/settings/caddy", new
             {
-                tls = new { minVersion = "tls1.3", strictSniHost = true }, server = new { metrics = true }, logs = new { keepIpv4Bits = 24, forwardFields = new { site = "hq" } },
+                tls = new { minVersion = "tls1.3", strictSniHost = true }, server = new { metrics = true }, errorPages = new[] { new { status = "5xx", kind = "redirect", redirectUrl = "https://status.cluster.test" } }, logs = new { keepIpv4Bits = 24, forwardFields = new { site = "hq" } },
                 tracing = new { endpoint = "http://otel.cluster.test:4318" }, tracingHeaders = "x-api-key=replicated-secret",
             }).OkJsonAsync("PUT /api/settings/caddy");
             foreach (var domain in new[] { "push1.cluster.test", "push2.cluster.test", "push3.cluster.test" })
@@ -62,6 +62,8 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
                     upstreams = new[] { new { scheme = "http", host = "127.0.0.1", port = upstream.Port } },
                     // One host with upstream options and a secret in them, which every server protects with its own key.
                     upstreamOptions = domain.StartsWith("push1") ? new { forwardProxy = "url", forwardProxyUrl = "http://svc@proxy.lan:3128", forwardProxyPassword = "cluster-geheim", rewriteUri = "/v2" } : null,
+                    maxRequestBodyKb = 2048, errorPages = new[] { new { status = "404", body = "replicated" } },
+                    urlRules = new[] { new { paths = new[] { "/old" }, headers = new Dictionary<string, string> { ["X-A"] = "*" }, action = "redirect", target = "/new" } },
                     loadBalancing = "cookie", balancing = new { cookieSecret = "cookie-geheim" },
                 }).OkJsonAsync("POST /api/hosts " + domain);
                 P.FakeFeed?.Raise("Host created");
@@ -77,6 +79,9 @@ public sealed class ClusterPushE2ETests(ITestOutputHelper output)
             var secret = N.Store.Col<Core.Models.SiteHost>().FindAll().First().Balancing!.CookieSecretProtected!;
             Assert.Equal("cookie-geheim", N.Services.GetRequiredService<Core.ISecretProtector>().Unprotect(secret));
             Assert.Equal("cluster-geheim", N.Services.GetRequiredService<Core.ISecretProtector>().Unprotect(onNode.ForwardProxyPasswordProtected!));
+            var website = N.Store.Col<Core.Models.SiteHost>().FindAll().First();
+            Assert.Equal((2048, "replicated", "/new", "*"), (website.MaxRequestBodyKb, website.ErrorPages.Single().Body, website.UrlRules.Single().Target, website.UrlRules.Single().Headers["X-A"]));
+            Assert.Equal("https://status.cluster.test", N.Store.GetSettings<Core.Models.CaddySettings>().ErrorPages.Single().RedirectUrl);
             // Debounced: the three changes arrive as one sync on the node.
             var nodeSyncs = NodeSyncs() - syncsBefore;
 

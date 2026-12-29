@@ -192,6 +192,7 @@ public static partial class CaddyConfigGenerator
         var httpsRoutes = HostRoutes(httpsSites, ctx);
         var httpRoutes = HostRoutes(httpSites, ctx);
 
+        var globalPages = UsablePages(null, "", ctx);
         var servers = new JsonObject();
         var httpsHosts = sites.Where(x => x.Host.Tls != TlsMode.None).ToList();
         if (httpsHosts.Count > 0)
@@ -212,8 +213,9 @@ public static partial class CaddyConfigGenerator
             // answer 425 Too Early (some clients never retry), and early data can be replayed.
             // https://github.com/caddyserver/caddy/blob/v2.11.7/modules/caddyhttp/server.go (allow_0rtt)
             if (s.EnableHttp3) srv0["allow_0rtt"] = false;
-            var errorRoutes = HostRoutes(httpsSites.Select(x => (x.Site, ErrorHeadersHandler(x.Site.Host, plainHttp: false))).Where(x => x.Item2 is not null)
+            var errorRoutes = HostRoutes(httpsSites.Select(x => (x.Site, ErrorHandler(x.Site, plainHttp: false, ctx))).Where(x => x.Item2 is not null)
                 .Select(x => (x.Site, x.Item2!)).ToList());
+            if (globalPages.Count > 0) errorRoutes.Add(Handle(ErrorSubroute(null, globalPages)));
             if (errorRoutes.Count > 0) srv0["errors"] = new JsonObject { ["routes"] = errorRoutes };
             MergeServerOptions(srv0, s, ctx);
             ProtectClientCertificates(srv0, connPolicies, httpsHosts, ctx);
@@ -231,7 +233,8 @@ public static partial class CaddyConfigGenerator
         // https://github.com/caddyserver/caddy/blob/v2.11.7/modules/caddyhttp/server.go (protocols)
         srv1["protocols"] = new JsonArray("h1");
         var httpErrorRoutes = HostRoutes(httpSites.Where(x => x.Site.Host.Tls == TlsMode.None || !x.Site.Host.ForceHttps)
-            .Select(x => (x.Site, ErrorHeadersHandler(x.Site.Host, plainHttp: true))).Where(x => x.Item2 is not null).Select(x => (x.Site, x.Item2!)).ToList());
+            .Select(x => (x.Site, ErrorHandler(x.Site, plainHttp: true, ctx))).Where(x => x.Item2 is not null).Select(x => (x.Site, x.Item2!)).ToList());
+        if (globalPages.Count > 0) httpErrorRoutes.Add(Handle(ErrorSubroute(null, globalPages)));
         if (httpErrorRoutes.Count > 0) srv1["errors"] = new JsonObject { ["routes"] = httpErrorRoutes };
         MergeServerOptions(srv1, s, ctx);
         servers[HttpServerName] = srv1;
@@ -325,6 +328,9 @@ public static partial class CaddyConfigGenerator
         /// <summary>Client certificate names Caddy manages a certificate for (not those of hosts with their own or on-demand ones).</summary>
         public HashSet<string> ManagedClientNames { get; } = new(StringComparer.Ordinal);
         public bool PerHostWriteIdle { get; set; }
+
+        /// <summary>Statuses the current host has error pages for (codes and classes 4, 5).</summary>
+        public HashSet<int> PageStatuses { get; } = new();
 
         private (List<string> Underscore, List<string> Dot)? _kept;
         /// <summary>True when the servers keep the client request header <paramref name="name"/> (CaddySettings.KeptRequestHeaders).</summary>
@@ -468,6 +474,7 @@ public static partial class CaddyConfigGenerator
         var h = site.Host;
         var routes = new JsonArray();
         var stripAuthorization = false;
+        SetPageStatuses(UsablePages(h, site.Domains[0], ctx), ctx);
 
         // 0. access log: pick the host's logger explicitly. Up to v2.11.7 the server's logger_names lookup is an exact,
         // case-sensitive map lookup on the Host header, so "ECHO.TEST" (routed here case-insensitively) was logged to
@@ -497,12 +504,14 @@ public static partial class CaddyConfigGenerator
             {
                 // Fail closed: a host that should be protected must never be served openly.
                 ctx.Warn($"Host '{site.Domains[0]}' references an access list that no longer exists; all requests are denied.");
-                routes.Add(new JsonObject { ["handle"] = new JsonArray(Forbidden()) });
+                routes.Add(new JsonObject { ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)) });
             }
         }
 
+        AddBodyLimit(routes, h, ctx);
+
         // 2. block exploits
-        if (h.BlockExploits) routes.Add(BlockExploitsRoute());
+        if (h.BlockExploits) routes.Add(BlockExploitsRoute(ctx));
 
         // 3. HSTS + response headers
         var headers = ResponseHeadersHandler(h, plainHttp);
@@ -511,16 +520,11 @@ public static partial class CaddyConfigGenerator
         // 4. compression
         if (h.Compression)
         {
-            routes.Add(new JsonObject
-            {
-                ["handle"] = new JsonArray(new JsonObject
-                {
-                    ["handler"] = "encode",
-                    ["encodings"] = new JsonObject { ["gzip"] = new JsonObject(), ["zstd"] = new JsonObject() },
-                    ["prefer"] = new JsonArray("zstd", "gzip"),
-                }),
-            });
+            routes.Add(Handle(EncodeHandler(h, site.Domains[0], ctx)));
         }
+
+        AddIntercept(routes, site, ctx);
+        AddUrlRules(routes, h, site.Domains[0], ctx);
 
         // 5. advanced routes
         foreach (var r in AdvancedRoutes(h, site.Domains[0], ctx)) routes.Add(r);
@@ -553,7 +557,7 @@ public static partial class CaddyConfigGenerator
         ["headers"] = new JsonObject { ["Content-Type"] = new JsonArray("text/plain; charset=utf-8") },
     };
 
-    private static JsonObject BlockExploitsRoute() => new()
+    private static JsonObject BlockExploitsRoute(Ctx ctx) => new()
     {
         ["match"] = new JsonArray(
             new JsonObject { ["path_regexp"] = new JsonObject { ["name"] = "cpm_exploit_path", ["pattern"] = ExploitPathPattern } },
@@ -578,7 +582,7 @@ public static partial class CaddyConfigGenerator
                     ["User-Agent"] = new JsonObject { ["name"] = "cpm_exploit_ua", ["pattern"] = ExploitUserAgentPattern },
                 },
             }),
-        ["handle"] = new JsonArray(Forbidden()),
+        ["handle"] = new JsonArray(Refuse(Forbidden(), ctx)),
     };
 
     private static HeaderOpSet ResponseHeaderOps(SiteHost h, bool plainHttp)
@@ -1341,15 +1345,13 @@ public static partial class CaddyConfigGenerator
                 {
                     ["path_regexp"] = new JsonObject { ["name"] = "cpm_hidden_wk", ["pattern"] = StaticHiddenWellKnownPattern },
                 }),
-            ["handle"] = new JsonArray(new JsonObject
-            {
-                ["handler"] = "static_response",
-                ["status_code"] = 404,
-                ["body"] = "404 Not Found\n",
-                ["headers"] = new JsonObject { ["Content-Type"] = new JsonArray("text/plain; charset=utf-8") },
-            }),
+            ["handle"] = new JsonArray(NotFound(ctx)),
         });
-        if (h.SpaFallback)
+        var files = h.Files is { } options && Usable(WebsiteValidation.FilesError(options), "the file options were", label, ctx) ? options : null;
+        if (files is not null) AddHiddenFiles(routes, files, ctx);
+        AddTemplates(routes, h, root, label, ctx);
+        AddPhp(routes, h, root, label, ctx);
+        if (h.SpaFallback && h.Php is not { Enabled: true })
         {
             routes.Add(new JsonObject
             {
@@ -1379,7 +1381,13 @@ public static partial class CaddyConfigGenerator
         // would hide the whole site, as it compares every component of the absolute path).
         if (!root.Replace('\\', '/').Split('/').Any(c => c.StartsWith('.') && c is not "." and not ".."))
             fs["hide"] = new JsonArray(".*");
-        if (h.Browse) fs["browse"] = BrowseOptions(h, label, ctx);
+        if (files is not null) ApplyFileOptions(fs, root, files);
+        if (h.Browse)
+        {
+            var browse = BrowseOptions(h, label, ctx);
+            if (files is not null) ApplyBrowseOptions(browse, files, label, ctx);
+            fs["browse"] = browse;
+        }
         routes.Add(new JsonObject { ["handle"] = new JsonArray(fs) });
     }
 
@@ -1432,6 +1440,7 @@ public static partial class CaddyConfigGenerator
 
     private static JsonObject DefaultSiteRoute(CaddySettings s, Ctx ctx)
     {
+        SetPageStatuses(UsablePages(null, "", ctx), ctx);
         JsonObject handler;
         switch (s.DefaultSite)
         {
@@ -1458,13 +1467,7 @@ public static partial class CaddyConfigGenerator
             default:
                 if (s.DefaultSite == DefaultSiteBehavior.Redirect)
                     ctx.Warn("Default site is set to redirect but the redirect URL is not a valid absolute http(s) URL; unknown hosts receive 404.");
-                handler = new JsonObject
-                {
-                    ["handler"] = "static_response",
-                    ["status_code"] = 404,
-                    ["body"] = "404 Not Found\n",
-                    ["headers"] = new JsonObject { ["Content-Type"] = new JsonArray("text/plain; charset=utf-8") },
-                };
+                handler = NotFound(ctx);
                 break;
         }
         return new JsonObject { ["handle"] = new JsonArray(handler), ["terminal"] = true };

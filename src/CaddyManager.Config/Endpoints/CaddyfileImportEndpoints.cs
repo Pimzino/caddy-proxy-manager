@@ -67,6 +67,9 @@ internal static class CaddyfileImportEndpoints
                 ModelValidation.ValidateFields(h, store, v, prefix, http.RequestServices.GetService<ISecretProtector>());
                 if (h.Kind == HostKind.Static && PathGuard.CheckStaticRoot(h.RootPath, paths, storeRoot, isAdmin: true, EndpointSecurity.SharedStorage(http)) is { } rootProblem)
                     v.Add(prefix + "rootPath", rootProblem.Message);
+                foreach (var (field, path) in WebsiteValidation.PublishedFiles(h.ErrorPages, h.Files))
+                    if (PathGuard.CheckStaticRoot(WebsiteValidation.FolderOf(path), paths, storeRoot, isAdmin: true, EndpointSecurity.SharedStorage(http)) is { } fileProblem)
+                        v.Add(prefix + field, fileProblem.Message);
                 foreach (var (field, message) in EndpointSecurity.TargetProblems(h, guard))
                     v.Add(prefix + field, message);
             }

@@ -731,8 +731,8 @@ async function caddyOptionsScenario() {
     await page.goto(`${mock.base}/settings`, `__e2e.has('More Caddy options')`, 'Settings › Caddy');
     await check(S, ['OPTIONS-1'], 'on a fresh server every group is closed and none says that something is set', async () =>
       eq(
-        await page.eval(`[...document.querySelectorAll('details')].filter((d) => /^(TLS|Certificate options|Internal CA|Connections|Logs|Tracing)/.test(d.textContent)).map((d) => [d.open, / set$/.test(d.querySelector('summary').textContent)])`),
-        Array.from({ length: 6 }, () => [false, false]),
+        await page.eval(`[...document.querySelectorAll('details')].filter((d) => /^(TLS|Certificate options|Internal CA|Connections|Logs|Tracing|Error pages)/.test(d.textContent)).map((d) => [d.open, / set$/.test(d.querySelector('summary').textContent)])`),
+        Array.from({ length: 7 }, () => [false, false]),
         'open and badge',
       ),
     );
@@ -809,6 +809,144 @@ async function caddyOptionsScenario() {
         ['tls1.2', null, 'rsa2048', true, [{ name: 'rid', value: '{http.request.uuid}' }]],
         'saved host',
       );
+    });
+  });
+}
+
+/**
+ * Website options (Core Models/WebsiteOptions.cs) of static sites, hosts and Settings › Caddy.
+ * Ways it could fail: PHP is on without anybody asking for it; turning it off forgets the settings (and with them the
+ * protection of script files); contradictory switches reach the API; list entries lose their order or their nested values;
+ * the warning that PHP does not answer is not shown; an error inside a collapsed group stays invisible.
+ */
+async function websiteOptionsScenario() {
+  const S = 'website-options';
+  await scenario(S, {}, async ({ mock, page }) => {
+    const find = async (domain = 'docs.example.com') => (await mock.api<SiteHost[]>('GET', '/api/hosts')).find((h) => h.domains.includes(domain))!;
+    const group = (title: string) => `[...document.querySelectorAll('details')].find((d) => d.querySelector('summary').textContent.startsWith(${js(title)}))`;
+    const open = (title: string) => page.eval(`(() => { const d = ${group(title)}; if (!d.open) d.querySelector('summary').click(); return true; })()`);
+    const chip = (label: string, value: string) =>
+      page.eval(`(() => { const el = __e2e.control(${js(label)}); __e2e.set(el, ${js(value)}); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+    const saveDialog = () => page.eval(`__e2e.click('button[type="submit"]', 'Save', __e2e.dialog())`);
+    const closed = () => page.waitFor('the editor to close after saving', `!document.querySelector('[aria-modal="true"]')`, 10_000);
+    const edit = async () => {
+      await page.goto(`${mock.base}/hosts/static`, `__e2e.has('docs.example.com')`, 'the static sites list');
+      await page.eval(`__e2e.one('tr', 'docs.example.com').click()`);
+      await page.waitFor('the site editor', `!!__e2e.dialog() && !!${group('PHP')}`);
+    };
+    await edit();
+    await check(S, ['WEBSITE-1'], 'nothing is set on an existing site and every group is closed', async () =>
+      eq(await page.eval(`['PHP', 'File options', 'Templates', 'Compression options'].map((t) => [...document.querySelectorAll('details')].find((d) => d.querySelector('summary').textContent.startsWith(t))).map((d) => [d.open, / set$/.test(d.querySelector('summary').textContent)])`), Array.from({ length: 4 }, () => [false, false]), 'open and badge'),
+    );
+    await open('PHP');
+    await page.eval(`__e2e.control('Run PHP scripts').click()`);
+    await saveDialog();
+    await check(S, ['WEBSITE-2'], 'PHP together with the single-page fallback is refused before saving', async () => {
+      await page.waitFor('the error', `__e2e.has('PHP already passes unknown paths to its index script.')`);
+      return eq((await find()).php ?? null, null, 'stored PHP');
+    });
+    await page.eval(`__e2e.control('Single-page application fallback').click()`);
+    await chip('PHP address', '127.0.0.1:9100');
+    await page.eval(`__e2e.setLabel('Variables for PHP', 'APP_ENV = production')`);
+    await page.eval(`__e2e.setLabel('Longest script run (seconds)', '120')`);
+    await shot(page, 'website-php');
+    await open('File options');
+    await chip('Hidden files', '*.bak');
+    await page.eval(`__e2e.control('Brotli (.br)').click()`);
+    await page.eval(`__e2e.click('[role="tab"]', 'Advanced', __e2e.dialog())`);
+    await page.waitFor('the rules group', `!!${group('Rewrites and redirects')}`);
+    await open('Rewrites and redirects');
+    for (let i = 0; i < 2; i++) await page.eval(`__e2e.click('button', 'Add rule', __e2e.dialog())`);
+    await page.eval(`(() => { const [a, b] = [...__e2e.dialog().querySelectorAll('input')].filter((i) => i.placeholder.startsWith('https://new.example.com')); __e2e.set(a, '/first'); return !!b; })()`);
+    await saveDialog();
+    await check(S, ['WEBSITE-3'], 'an error in a collapsed rule names the field', async () => {
+      await page.waitFor('the error', `__e2e.has('Enter a URL (http:// or https://) or a path starting with /.')`);
+    });
+    await page.eval(`(() => { const list = [...__e2e.dialog().querySelectorAll('input')].filter((i) => i.placeholder.startsWith('https://new.example.com')); __e2e.set(list[1], 'https://second.example.com'); return true; })()`);
+    await page.eval(`__e2e.dialog().querySelector('[aria-label="Move Rule 2 up"]').click()`);
+    await open('Error pages');
+    await page.eval(`__e2e.click('button', 'Add error page', __e2e.dialog())`);
+    await page.eval(`__e2e.setLabel('Content', '<h1>Not here</h1>', __e2e.dialog())`);
+    await page.eval(`__e2e.setLabel('Largest request body (KiB)', '10240', __e2e.dialog())`);
+    await shot(page, 'website-rules');
+    await saveDialog();
+    await closed();
+    await check(S, ['WEBSITE-4'], 'saved in the shape of the API, rules in their new order', async () => {
+      const h = await find();
+      return eq(
+        [h.spaFallback, h.php?.enabled, h.php?.addresses, h.php?.env, h.php?.readTimeoutSeconds, h.files?.hidden, h.files?.precompressed, h.urlRules.map((r) => r.target), h.errorPages.map((p) => [p.status, p.kind, p.body]), h.maxRequestBodyKb],
+        [false, true, ['127.0.0.1:9000', '127.0.0.1:9100'], { APP_ENV: 'production' }, 120, ['*.bak'], ['br'], ['https://second.example.com', '/first'], [['404', 'text', '<h1>Not here</h1>']], 10240],
+        'stored site',
+      );
+    });
+    await check(S, ['WEBSITE-5'], 'the warning that PHP does not answer is shown after saving', async () => {
+      await page.waitFor('the warning', `__e2e.has('PHP at 127.0.0.1:9100 cannot be reached')`);
+    });
+    await edit();
+    await open('PHP');
+    await page.eval(`__e2e.control('Run PHP scripts').click()`);
+    await saveDialog();
+    await closed();
+    await check(S, ['WEBSITE-6'], 'turning PHP off keeps its settings, which keep script files protected', async () => {
+      const h = await find();
+      return eq([h.php?.enabled, h.php?.addresses.length], [false, 2], 'stored PHP');
+    });
+
+    await edit();
+    await page.eval(`__e2e.click('[role="tab"]', 'Advanced', __e2e.dialog())`);
+    await page.waitFor('the rules group', `!!${group('Rewrites and redirects')}`);
+    await open('Rewrites and redirects');
+    await page.eval(`__e2e.setLabel('Action', 'rewrite', __e2e.dialog())`);
+    await page.eval(`(() => { __e2e.set([...__e2e.dialog().querySelectorAll('input')].find((i) => i.placeholder.startsWith('/index.php')), ''); return true; })()`);
+    await page.waitFor('the changes group', `!!${group('Changes to the address')}`);
+    await open('Changes to the address');
+    await check(S, ['WEBSITE-8'], 'replacements and query changes only take space once they are added', async () =>
+      eq(await page.eval(`['Find', 'Parameter'].map((l) => [...__e2e.dialog().querySelectorAll('label')].some((x) => x.textContent.trim() === l))`), [false, false], 'fields'),
+    );
+    for (const name of ['Add replacement', 'Add replacement', 'Add query change', 'Add query change']) await page.eval(`__e2e.click('button', ${js(name)}, __e2e.dialog())`);
+    const item = (title: string) => `[...__e2e.dialog().querySelectorAll('div.rounded-md')].filter((d) => d.firstElementChild?.firstElementChild?.textContent === ${js(title)}).at(-1)`;
+    const fill = (title: string, label: string, value: string) => page.eval(`(() => { __e2e.setLabel(${js(label)}, ${js(value)}, ${item(title)}); return true; })()`);
+    await fill('Replacement 1', 'Find', '/docs/');
+    await fill('Replacement 1', 'Replace with', '/v1/docs/');
+    await fill('Replacement 1', 'Only the first', '1');
+    await fill('Query change 1', 'Change', 'rename');
+    await fill('Query change 1', 'Parameter', 'id');
+    await fill('Query change 1', 'New name', 'page');
+    await fill('Query change 2', 'Change', 'replace');
+    await fill('Query change 2', 'Parameter', '*');
+    await fill('Query change 2', 'Find in the value', '([0-9]+)');
+    await fill('Query change 2', 'Replace with', 'n$1');
+    await page.eval(`(() => { ${item('Query change 2')}.querySelector('[role="switch"]').click(); return true; })()`);
+    await saveDialog();
+    await page.waitFor('the empty replacement to be refused', `__e2e.has('Enter what to replace.')`);
+    await fill('Replacement 2', 'Replace', 'regex');
+    await fill('Replacement 2', 'Find', '/{2,}');
+    await fill('Replacement 2', 'Replace with', '/');
+    await shot(page, 'website-rule-changes');
+    await saveDialog();
+    await closed();
+    await check(S, ['WEBSITE-9'], 'several replacements and query changes are saved in the shape of the API', async () => {
+      const r = (await find()).urlRules[0];
+      return eq(
+        [r.action, r.replacements.map((x) => [x.regex, x.find, x.replace, x.limit ?? null]), r.queryChanges.map((x) => [x.kind, x.name, x.value, x.find ?? null, x.regex])],
+        ['rewrite', [[false, '/docs/', '/v1/docs/', 1], [true, '/{2,}', '/', null]], [['rename', 'id', 'page', null, false], ['replace', '*', 'n$1', '([0-9]+)', true]]],
+        'stored rule',
+      );
+    });
+
+    await page.goto(`${mock.base}/settings`, `__e2e.has('More Caddy options')`, 'Settings › Caddy');
+    await page.eval(`__e2e.setLabel('Largest request body (KiB)', '2048')`);
+    await open('Error pages');
+    await page.eval(`__e2e.click('button', 'Add error page')`);
+    await page.eval(`__e2e.setLabel('Errors', '5xx')`);
+    await page.eval(`__e2e.setLabel('Show', 'redirect')`);
+    await page.waitFor('the redirect field', `!!__e2e.control('Redirect to')`);
+    await page.eval(`__e2e.setLabel('Redirect to', 'https://status.example.com')`);
+    await page.eval(`__e2e.click('button[type="submit"]', 'Save')`);
+    await check(S, ['WEBSITE-7'], 'the pages and the body limit for every host are saved', async () => {
+      await until('the save', async () => (await mock.api<CaddySettings>('GET', '/api/settings/caddy')).errorPages.length === 1, 8_000);
+      const s = await mock.api<CaddySettings>('GET', '/api/settings/caddy');
+      return eq([s.maxRequestBodyKb, s.errorPages[0].status, s.errorPages[0].kind, s.errorPages[0].redirectUrl], [2048, '5xx', 'redirect', 'https://status.example.com'], 'stored settings');
     });
   });
 }
@@ -1716,6 +1854,7 @@ try {
   await upstreamOptionsScenario();
   await logLevelsScenario();
   await browseTimeFormatScenario();
+  await websiteOptionsScenario();
   await dnsOnlyScenarios();
   await serversScenario();
   await brandingScenario();

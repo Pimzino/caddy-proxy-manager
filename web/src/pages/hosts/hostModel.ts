@@ -9,6 +9,7 @@ import {
   jsonArrayError,
   type FieldErrors,
 } from '@/lib/validation';
+import { toErrorPages, toPhp, toFiles, toTemplates, toCompression, toUrlRules, validateWebsite } from './websiteOptions';
 import { healthDetails, newBalancing, newPassiveHealthCheck, toUpstreamOptions, validateProxyOptions } from './upstreamOptions';
 
 export const HOST_KINDS: HostKind[] = ['proxy', 'redirect', 'static', 'response'];
@@ -98,6 +99,11 @@ export function newHost(kind: HostKind): SiteHostFields {
     hstsSubdomains: false,
     hstsMaxAgeSeconds: 31536000,
     compression: true,
+    compressionOptions: null,
+    maxRequestBodyKb: null,
+    urlRules: [],
+    errorPages: [],
+    errorPagesForResponses: false,
     accessListId: null,
     clientCertificates: null,
     blockExploits: false,
@@ -129,6 +135,9 @@ export function newHost(kind: HostKind): SiteHostFields {
     browse: false,
     browsePlainTimeFormat: null,
     spaFallback: false,
+    php: null,
+    files: null,
+    templates: null,
     responseStatus: kind === 'response' ? 503 : 404,
     responseBody: kind === 'response' ? 'This site is temporarily down for maintenance.' : null,
     responseContentType: 'text/plain; charset=utf-8',
@@ -154,6 +163,12 @@ export function toFields(h: SiteHost): SiteHostFields {
     accessLogLevels: rest.accessLogLevels ?? [],
     accessLogFields: rest.accessLogFields ?? [],
     tlsOptions: rest.tlsOptions ?? null,
+    compressionOptions: toCompression(rest.compressionOptions),
+    urlRules: toUrlRules(rest.urlRules),
+    errorPages: toErrorPages(rest.errorPages),
+    php: toPhp(rest.php),
+    files: toFiles(rest.files),
+    templates: toTemplates(rest.templates),
     clientCertificates: rest.clientCertificates ?? null,
     domains: rest.domains ?? [],
     acmeChallenge: rest.acmeChallenge ?? 'default',
@@ -322,6 +337,7 @@ export function validateHost(h: SiteHostFields, ctx: HostValidationContext = {})
     e.acmeChallenge = 'The DNS challenge needs a DNS provider. Configure one in Settings › Caddy, or choose another challenge.';
   if (h.tls !== 'none' && h.hsts && !(h.hstsMaxAgeSeconds >= 0)) e.hstsMaxAgeSeconds = 'Enter a max-age in seconds.';
   validateHeaders(h.responseHeaders, 'responseHeaders', e);
+  validateWebsite(h, e);
   const jsonErr = jsonArrayError(h.advancedRoutesJson);
   if (jsonErr) e.advancedRoutesJson = jsonErr;
   return e;
@@ -353,12 +369,16 @@ const TAB_OF_FIELD: Record<string, HostTab> = {
   readMinRateBytes: 'advanced',
   writeMinRateBytes: 'advanced',
   maxWriteChunkKb: 'advanced',
+  maxRequestBodyKb: 'advanced',
+  urlRules: 'advanced',
+  errorPages: 'advanced',
+  errorPagesForResponses: 'advanced',
   notes: 'advanced',
 };
 
 const DETAIL_FIELDS = new Set([
   'domains', 'upstreams', 'loadBalancing', 'balancing', 'healthCheck', 'passiveHealthCheck', 'upstreamOptions', 'upstreamTlsInsecure', 'upstreamNtlm', 'upstreamHostHeader',
-  'redirectTarget', 'redirectCode', 'preservePath', 'rootPath', 'browse', 'browsePlainTimeFormat', 'spaFallback', 'responseStatus',
+  'redirectTarget', 'redirectCode', 'preservePath', 'rootPath', 'browse', 'browsePlainTimeFormat', 'spaFallback', 'php', 'files', 'templates', 'compressionOptions', 'responseStatus',
   'responseBody', 'responseContentType', 'compression', 'enabled', 'kind',
 ]);
 
