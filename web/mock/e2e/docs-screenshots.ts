@@ -149,6 +149,7 @@ const shots: Shot[] = [
   { name: 'logs', path: '/logs', ready: `__e2e.has('tls.obtain')`, crop: 'main' },
   { name: 'events', path: '/events', ready: `__e2e.has('Kept for 90 days')`, crop: 'main' },
   { name: 'notifications', path: '/notifications', ready: `__e2e.has('Alert rules')`, crop: 'main' },
+  { name: 'alert-rules', path: '/notifications', ready: `__e2e.has('Alert rules')`, crop: { section: 'Alert rules' }, height: 1500 },
   { name: 'audit-log', path: '/audit', ready: `__e2e.has('entries')`, crop: 'main' },
   // Operations
   { name: 'backups', path: '/settings?tab=backup', ready: `__e2e.has('Backups on the server')`, crop: 'main', height: 1300 },

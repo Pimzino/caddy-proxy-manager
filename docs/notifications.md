@@ -168,6 +168,8 @@ This does not depend on the alert rules: every event is written, whether or not 
 
 The alert rules decide which events are sent by e-mail and webhook. All rules are on by default.
 
+![The alert rules with a repeat time for Caddy down, unhealthy upstreams and expiring certificates](images/alert-rules.webp)
+
 | Rule | Sends |
 |---|---|
 | Caddy is down | Caddy stopped or its admin API does not answer, automatic restarts gave up, Caddy could not be installed, registered or started, Caddy's outbound proxy settings could not be applied, or Caddy is down after a failed update. |
