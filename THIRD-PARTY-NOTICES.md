@@ -20,7 +20,7 @@ trademark of its owner; this project is independent and not affiliated with or e
 | LiteDB | MIT | https://github.com/litedb-org/LiteDB |
 | BCrypt.Net-Next | MIT | https://github.com/BcryptNet/bcrypt.net |
 | MailKit / MimeKit | MIT | https://github.com/jstedfast/MailKit |
-| BouncyCastle.Cryptography (MailKit dependency) | MIT | https://github.com/bcgit/bc-csharp |
+| BouncyCastle.Cryptography | MIT | https://github.com/bcgit/bc-csharp |
 | SharpZipLib | MIT | https://github.com/icsharpcode/SharpZipLib |
 | React, React DOM | MIT | https://github.com/facebook/react |
 | React Router | MIT | https://github.com/remix-run/react-router |

@@ -492,14 +492,14 @@ public sealed class UpstreamOptionsE2ETests
     public async Task Connections_are_limited_and_not_reused()
     {
         int now = 0, max = 0;
+        var counting = new Lock(); // one for all requests: a lower count must not overwrite a higher one
         await using var up = await Backend.StartAsync(async ctx =>
         {
             if (ctx.Request.Path == "/busy")
             {
-                var n = Interlocked.Increment(ref now);
-                lock (ctx.RequestServices) max = Math.Max(max, n);
+                lock (counting) max = Math.Max(max, ++now);
                 await Task.Delay(300);
-                Interlocked.Decrement(ref now);
+                lock (counting) now--;
             }
             await ctx.Response.WriteAsync(ctx.Connection.Id);
         });

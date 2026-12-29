@@ -148,7 +148,8 @@ public static partial class CaddyfileImporter
             static List<string> List(JsonNode? n) => (n as JsonArray)?.Select(Str).Where(x => x is not null).Select(x => x!).ToList() ?? [];
             (o.MinVersion, o.MaxVersion) = (Str(policy["protocol_min"]), Str(policy["protocol_max"]));
             (o.CipherSuites, o.Curves, o.Alpn) = (List(policy["cipher_suites"]), List(policy["curves"]), List(policy["alpn"]));
-            var rest = policy.Select(p => p.Key).Where(k => k is not ("match" or "certificate_selection" or "protocol_min" or "protocol_max" or "cipher_suites" or "curves" or "alpn")).ToList();
+            var rest = policy.Select(p => p.Key).Where(k => k is not ("match" or "certificate_selection" or "protocol_min" or "protocol_max" or "cipher_suites" or "curves" or "alpn" or "client_authentication")).ToList();
+            if (policy["client_authentication"] is JsonObject auth) ImportClientCertificates(d, auth, ctx);
             if (rest.Count > 0)
             {
                 ctx.Warn($"'{d.Domains[0]}': the TLS options {string.Join(", ", rest)} are not imported.");
@@ -163,6 +164,45 @@ public static partial class CaddyfileImporter
                 ctx.Warn($"'{d.Domains[0]}' obtains certificates on demand. Set the permission URL{(tls.Permission is null ? "" : $" ({tls.Permission})")} under Settings > Caddy > TLS before you import it.");
         }
         d.TlsOptions = o; // Normalize drops it when nothing is set
+    }
+
+    /// <summary>
+    /// client_auth of a site. What cannot be taken over (certificates in files) leaves the host without a trusted CA,
+    /// which cannot be saved: the site must not become open by importing it.
+    /// </summary>
+    private static void ImportClientCertificates(SiteHost d, JsonObject auth, ImportContext ctx)
+    {
+        static string? Pem(JsonNode? ders) => ders is not JsonArray a || a.Count == 0 ? null
+            : string.Join('\n', a.Select(Str).Where(x => x is not null).Select(x => $"-----BEGIN CERTIFICATE-----\n{x}\n-----END CERTIFICATE-----"));
+        var o = new ClientCertificateOptions();
+        var ca = auth["ca"] as JsonObject;
+        var handled = new HashSet<string> { "mode", "trusted_ca_certs", "trusted_leaf_certs" };
+        o.TrustedCaPem = Pem(auth["trusted_ca_certs"]) ?? (Str(ca?["provider"]) == "inline" ? Pem(ca!["trusted_ca_certs"]) : null);
+        o.TrustInternalCa = ca is not null && Str(ca["provider"]) == "pki_root" && (ca["authority"] is not JsonArray { Count: > 0 } names || names.Select(Str).SequenceEqual(["local"]));
+        if (o.TrustedCaPem is not null || o.TrustInternalCa) handled.Add("ca");
+        o.PinnedPem = Pem(auth["trusted_leaf_certs"]);
+        if (auth["verifiers"] is JsonArray { Count: 1 } verifiers && verifiers[0] is JsonObject leaf && Str(leaf["verifier"]) == "leaf"
+            && leaf["leaf_certs_loaders"] is JsonArray { Count: 1 } loaders && Str(loaders[0]?["loader"]) == "pem" && loaders[0]!["certificates"] is JsonArray pems)
+        {
+            o.PinnedPem = string.Join('\n', pems.Select(Str).OfType<string>());
+            handled.Add("verifiers");
+        }
+        var mode = Str(auth["mode"]) ?? (o.TrustedCaPem is not null || o.PinnedPem is not null || ca is not null || auth["trusted_ca_certs_pem_files"] is not null ? "require_and_verify" : "require");
+        o.Mode = mode switch
+        {
+            "verify_if_given" => VisitorCertificateMode.Optional,
+            "request" => o.PinnedPem is null ? VisitorCertificateMode.OptionalUnchecked : VisitorCertificateMode.Optional,
+            "require" when o.PinnedPem is null && auth["verifiers"] is null => VisitorCertificateMode.RequiredUnchecked,
+            _ => VisitorCertificateMode.Required,
+        };
+        d.ClientCertificates = o;
+        var rest = auth.Select(p => p.Key).Where(k => !handled.Contains(k)).ToList();
+        if (rest.Count == 0) return;
+        ctx.Warn($"'{d.Domains[0]}': the client certificate settings {string.Join(", ", rest)} could not be imported. Set the trusted certificates on the host's TLS tab before you save it.");
+        ctx.Unmapped.Add($"({d.Domains[0]}) client_auth: {Compact(auth)}");
+        // Never less strict than the Caddyfile: without everything it checked, nothing is trusted yet.
+        o.Mode = o.Mode is VisitorCertificateMode.Optional or VisitorCertificateMode.OptionalUnchecked ? VisitorCertificateMode.Optional : VisitorCertificateMode.Required;
+        (o.TrustedCaPem, o.PinnedPem, o.TrustInternalCa) = (null, null, false);
     }
 
     // ------------------------------------------------------------------ site
@@ -875,6 +915,8 @@ public static partial class CaddyfileImporter
         {
             if (HandlerNames(route).Contains("authentication"))
                 ctx.Warn($"'{Label}': basic_auth was kept as an advanced route so the site stays protected. Consider replacing it with an access list (Security > Access Lists).");
+            if (IsForwardAuth(route))
+                ctx.Warn($"'{Label}': forward_auth was kept as an advanced route so the site stays protected. Consider replacing it with a sign-in service in an access list (Security > Access Lists).");
             Advanced.Add((JsonObject)route.DeepClone());
             ctx.Unmapped.Add($"{Label}: {Compact(route)}");
             ctx.Warn($"'{Label}': {what} could not be mapped to host settings and was kept as an advanced route (it runs before the host's main handler); review it before saving.");
@@ -889,6 +931,14 @@ public static partial class CaddyfileImporter
         public void Warn(string w) { if (!_warnings.Contains(w)) _warnings.Add(w); }
         public CaddyfileImportResult Result() => new(Drafts, Unmapped, _warnings);
     }
+
+    /// <summary>A proxy that lets the request through after a positive answer: what forward_auth expands to.</summary>
+    private static bool IsForwardAuth(JsonNode? node) => node switch
+    {
+        JsonObject o => (Str(o["handler"]) == "reverse_proxy" && o["rewrite"]?["method"] is not null && o["handle_response"] is JsonArray) || o.Any(p => IsForwardAuth(p.Value)),
+        JsonArray a => a.Any(IsForwardAuth),
+        _ => false,
+    };
 
     /// <summary>Every "handler" name in a route (nested subroutes included).</summary>
     private static IEnumerable<string> HandlerNames(JsonNode? node)

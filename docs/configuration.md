@@ -127,7 +127,7 @@ Sites served over HTTPS get ACME certificates. A site that is also served over p
 - Certificate files from `tls <cert> <key>`: the draft uses ACME, and its notes tell you to add the files under [Certificates](certificates.md) and switch the host to custom TLS.
 - Options of `reverse_proxy`, `file_server`, `browse` and health checks that have no field in the manager, for example `lb_retry_match` with an expression, and CA or client certificate files for upstreams. They are ignored with a warning. Times must be whole seconds, except those the console shows in milliseconds.
 
-Other handlers of a site, and `basic_auth`, are kept as the draft's advanced routes (custom JSON routes that run before the host's main handler), so that a protected site stays protected. A warning asks you to review them; consider replacing `basic_auth` with an [access list](access-lists.md).
+Client certificates (`client_auth`) become the host's own setting. If their trusted certificates cannot be taken over, the draft cannot be saved until you enter them. Other handlers of a site, `basic_auth` and `forward_auth`, are kept as the draft's advanced routes (custom JSON routes that run before the host's main handler), so that a protected site stays protected. A warning asks you to review them; consider replacing `basic_auth` with an [access list](access-lists.md).
 
 ### The review
 

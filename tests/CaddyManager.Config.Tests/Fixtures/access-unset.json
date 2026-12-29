@@ -1,0 +1,834 @@
+{
+  "admin": {
+    "listen": "127.0.0.1:2019",
+    "config": {
+      "persist": false
+    }
+  },
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "https_port": 443,
+      "servers": {
+        "srv0": {
+          "listen": [
+            ":443"
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "all.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "10.0.0.0/8"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "vars": {
+                            "cpm_ip": [
+                              "deny"
+                            ]
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "authentication",
+                          "providers": {
+                            "http_basic": {
+                              "accounts": [
+                                {
+                                  "username": "zoe",
+                                  "password": "$2a$10$abcdefghijklmnopqrstuv"
+                                }
+                              ],
+                              "hash": {
+                                "algorithm": "bcrypt"
+                              },
+                              "hash_cache": {},
+                              "realm": "All"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "delete": [
+                                "Authorization"
+                              ]
+                            }
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "404 Not Found\n",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "automatic_https": {
+            "disable_redirects": true,
+            "skip": [
+              "any.example.com",
+              "anyip.example.com",
+              "deny.example.com",
+              "gone.example.com",
+              "ip.example.com",
+              "users.example.com"
+            ]
+          },
+          "protocols": [
+            "h1",
+            "h2"
+          ]
+        },
+        "srv1": {
+          "listen": [
+            ":80"
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": [
+                    "all.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "10.0.0.0/8"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "vars": {
+                            "cpm_ip": [
+                              "deny"
+                            ]
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "authentication",
+                          "providers": {
+                            "http_basic": {
+                              "accounts": [
+                                {
+                                  "username": "zoe",
+                                  "password": "$2a$10$abcdefghijklmnopqrstuv"
+                                }
+                              ],
+                              "hash": {
+                                "algorithm": "bcrypt"
+                              },
+                              "hash_cache": {},
+                              "realm": "All"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "delete": [
+                                "Authorization"
+                              ]
+                            }
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "any.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "0.0.0.0/0",
+                                      "::/0"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "10.0.0.0/8"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "not": [
+                            {
+                              "vars": {
+                                "cpm_ip": [
+                                  "allow"
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "authentication",
+                          "providers": {
+                            "http_basic": {
+                              "accounts": [
+                                {
+                                  "username": "adam",
+                                  "password": "$2a$10$bbcdefghijklmnopqrstuv"
+                                },
+                                {
+                                  "username": "zoe",
+                                  "password": "$2a$10$abcdefghijklmnopqrstuv"
+                                }
+                              ],
+                              "hash": {
+                                "algorithm": "bcrypt"
+                              },
+                              "hash_cache": {},
+                              "realm": "Any"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "delete": [
+                                "Authorization"
+                              ]
+                            }
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "anyip.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "10.0.0.0/8"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "vars": {
+                            "cpm_ip": [
+                              "deny"
+                            ]
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "deny.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "0.0.0.0/0",
+                                      "::/0"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "vars": {
+                            "cpm_ip": [
+                              "deny"
+                            ]
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "gone.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "ip.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "0.0.0.0/0",
+                                      "::/0"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "deny"
+                                }
+                              ]
+                            },
+                            {
+                              "match": [
+                                {
+                                  "remote_ip": {
+                                    "ranges": [
+                                      "10.0.0.0/8"
+                                    ]
+                                  }
+                                }
+                              ],
+                              "handle": [
+                                {
+                                  "handler": "vars",
+                                  "cpm_ip": "allow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "match": [
+                        {
+                          "vars": {
+                            "cpm_ip": [
+                              "deny"
+                            ]
+                          }
+                        }
+                      ],
+                      "handle": [
+                        {
+                          "handler": "static_response",
+                          "status_code": 403,
+                          "body": "403 Forbidden",
+                          "headers": {
+                            "Content-Type": [
+                              "text/plain; charset=utf-8"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": [
+                    "users.example.com"
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "authentication",
+                          "providers": {
+                            "http_basic": {
+                              "accounts": [
+                                {
+                                  "username": "adam",
+                                  "password": "$2a$10$bbcdefghijklmnopqrstuv"
+                                },
+                                {
+                                  "username": "zoe",
+                                  "password": "$2a$10$abcdefghijklmnopqrstuv"
+                                }
+                              ],
+                              "hash": {
+                                "algorithm": "bcrypt"
+                              },
+                              "hash_cache": {},
+                              "realm": "Users"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "reverse_proxy",
+                          "upstreams": [
+                            {
+                              "dial": "127.0.0.1:8080"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 404,
+                  "body": "404 Not Found\n",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "protocols": [
+            "h1"
+          ]
+        }
+      }
+    },
+    "tls": {
+      "automation": {
+        "policies": [
+          {
+            "subjects": [
+              "all.example.com"
+            ],
+            "issuers": [
+              {
+                "module": "internal"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "pki": {
+      "certificate_authorities": {
+        "local": {
+          "install_trust": false
+        }
+      }
+    }
+  }
+}
+Host 'gone.example.com' references an access list that no longer exists; all requests are denied.

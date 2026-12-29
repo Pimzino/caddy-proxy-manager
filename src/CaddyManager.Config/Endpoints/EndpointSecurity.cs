@@ -149,6 +149,11 @@ internal static class EndpointSecurity
             var first = TargetProblems(h, guard).Select(p => p.Message).FirstOrDefault();
             if (first is not null) list.Add($"host '{h.Domains.FirstOrDefault() ?? h.Id}': {first}");
         }
+        foreach (var l in store.Col<AccessList>().FindAll())
+        {
+            if (l.SignIn is { } s && guard.Check(s.Host, s.Port) is { } m)
+                list.Add($"access list '{l.Name}': {m}");
+        }
         foreach (var st in store.Col<StreamHost>().FindAll().Where(s => s.Enabled))
         {
             if (guard.Check(st.UpstreamHost, st.UpstreamPort) is { } m)

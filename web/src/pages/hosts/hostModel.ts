@@ -99,6 +99,7 @@ export function newHost(kind: HostKind): SiteHostFields {
     hstsMaxAgeSeconds: 31536000,
     compression: true,
     accessListId: null,
+    clientCertificates: null,
     blockExploits: false,
     accessLog: false,
     accessLogLevels: [],
@@ -153,6 +154,7 @@ export function toFields(h: SiteHost): SiteHostFields {
     accessLogLevels: rest.accessLogLevels ?? [],
     accessLogFields: rest.accessLogFields ?? [],
     tlsOptions: rest.tlsOptions ?? null,
+    clientCertificates: rest.clientCertificates ?? null,
     domains: rest.domains ?? [],
     acmeChallenge: rest.acmeChallenge ?? 'default',
   };
@@ -182,6 +184,7 @@ export function toPayload(h: SiteHostFields): SiteHostFields {
     healthCheck: healthDetails(h.healthCheck),
     accessLogFields: h.accessLogFields.map((f) => ({ name: f.name.trim(), value: f.value.trim() })),
     tlsOptions: h.tls === 'none' ? null : h.tlsOptions,
+    clientCertificates: h.tls === 'none' ? null : h.clientCertificates,
     upstreams: cleanUpstreams(h.upstreams),
     locations: h.locations.map((l) =>
       l.urlPattern != null
@@ -312,6 +315,9 @@ export function validateHost(h: SiteHostFields, ctx: HostValidationContext = {})
     if (!h.responseContentType.trim()) e.responseContentType = 'Enter a content type.';
   }
   if (h.tls === 'custom' && !h.certificateId) e.certificateId = 'Choose a certificate, or pick another TLS mode.';
+  const cc = h.tls !== 'none' ? h.clientCertificates : null;
+  if (cc && (cc.mode === 'required' || cc.mode === 'optional') && !cc.trustedCaPem && !cc.certificateId && !cc.pinnedPem && !cc.trustInternalCa)
+    e['clientCertificates.trustedCaPem'] = 'Choose which certificates to trust: paste a CA, or accept single certificates.';
   if (h.tls === 'acme' && h.acmeChallenge === 'dns' && ctx.dnsProviderConfigured === false)
     e.acmeChallenge = 'The DNS challenge needs a DNS provider. Configure one in Settings › Caddy, or choose another challenge.';
   if (h.tls !== 'none' && h.hsts && !(h.hstsMaxAgeSeconds >= 0)) e.hstsMaxAgeSeconds = 'Enter a max-age in seconds.';
@@ -328,6 +334,7 @@ const TAB_OF_FIELD: Record<string, HostTab> = {
   certificateId: 'tls',
   acmeChallenge: 'tls',
   tlsOptions: 'tls',
+  clientCertificates: 'tls',
   forceHttps: 'tls',
   hsts: 'tls',
   hstsSubdomains: 'tls',
