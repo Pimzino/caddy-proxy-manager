@@ -96,21 +96,23 @@ public sealed class ServerOptionsE2ETests
         await c.ApplyAsync(); // (2)
         async Task<double> ClosedAfterAsync(string send, bool readResponse)
         {
+            // Started before the connection: on a busy machine the code after an await can run most of a second late, and a
+            // stopwatch started there would show a connection as closed too early.
+            var watch = Stopwatch.StartNew();
             using var tcp = new TcpClient();
             await tcp.ConnectAsync(IPAddress.Loopback, c.HttpPort);
             var stream = tcp.GetStream();
             await stream.WriteAsync(Encoding.ASCII.GetBytes(send));
             var buffer = new byte[8192];
             if (readResponse) Assert.True(await stream.ReadAsync(buffer) > 0);
-            var watch = Stopwatch.StartNew();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             try { while (await stream.ReadAsync(buffer, cts.Token) > 0) { } }
             catch (OperationCanceledException) { return 99; }
             catch (IOException) { }
             return watch.Elapsed.TotalSeconds;
         }
-        Assert.InRange(await ClosedAfterAsync("GET / HTTP/1.1\r\nHost: t.lo", readResponse: false), 0.5, 4); // (1)
-        Assert.InRange(await ClosedAfterAsync("GET / HTTP/1.1\r\nHost: t.local\r\n\r\n", readResponse: true), 1.5, 5);
+        Assert.InRange(await ClosedAfterAsync("GET / HTTP/1.1\r\nHost: t.lo", readResponse: false), 0.95, 5); // (1)
+        Assert.InRange(await ClosedAfterAsync("GET / HTTP/1.1\r\nHost: t.local\r\n\r\n", readResponse: true), 1.95, 6);
         var srv = (await c.RunningConfigAsync())["apps"]!["http"]!["servers"]!["srv1"]!;
         Assert.Equal("""{"rt":"30s","wt":"40s","ki":"-1s","kd":"20s","kc":4,"fd":true}""", new JsonObject
         {
