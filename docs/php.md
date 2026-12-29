@@ -74,15 +74,25 @@ A program that runs any executable as a Windows service works too, with the same
 
 ## Script files stay private
 
-The source of a script often contains passwords. Once PHP has been set up for a site, script files are never sent as text:
+The source of a script often contains passwords. Script files are never sent as text, whether or not PHP is set up for the site. With PHP:
 
 - When PHP is stopped, scripts answer `502`. When **Run PHP scripts** is off again, they answer `404`.
 - Files with the extensions `.php`, `.phtml`, `.phar`, `.phps` and `.inc` that PHP does not run answer `404`, and so do copies such as `config.php.bak` or `config.php~`.
 - Only scripts that exist are run. An address such as `/uploads/photo.jpg/x.php` does not run the image.
 - The [hidden files](static-sites.md#hidden-files) of static sites stay hidden.
 
-> [!IMPORTANT]
-> A static site for which PHP was never set up sends `.php` files like any other file. Set up PHP before you copy an application into the folder.
+A static site without PHP answers `404` for `.php`, `.phtml`, `.phps` and `.inc` files and for copies such as `config.php.bak`. Files that are meant as downloads are still sent: `.phar` files, and archives such as `plugin.php.zip`.
+
+To offer the source of a script as a download, put it in an archive, or add a [custom Caddy route](host-options.md#custom-caddy-routes) for its path:
+
+```json
+[
+  {
+    "match": [{ "path": ["/examples/*.php"] }],
+    "handle": [{ "handler": "file_server", "root": "D:\\sites\\www" }]
+  }
+]
+```
 
 ## When pages show an error
 

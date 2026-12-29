@@ -751,6 +751,28 @@
                 {
                   "match": [
                     {
+                      "path_regexp": {
+                        "name": "cpm_script0",
+                        "pattern": "(?i)\\.((php\\d*|phtml|phps)(~[^/]*|:[^/]*|[. _\\-]+(bak|backup|old|orig|save|sav|swp|swo|tmp|txt|copy|dist|\\d+)[^/]*|[. ]*)|inc[.: ]*)(/|$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
                       "path": [
                         "/.well-known/*"
                       ]
@@ -989,6 +1011,28 @@
                 {
                   "match": [
                     {
+                      "path_regexp": {
+                        "name": "cpm_script0",
+                        "pattern": "(?i)\\.((php\\d*|phtml|phps)(~[^/]*|:[^/]*|[. _\\-]+(bak|backup|old|orig|save|sav|swp|swo|tmp|txt|copy|dist|\\d+)[^/]*|[. ]*)|inc[.: ]*)(/|$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
                       "path": [
                         "/.well-known/*"
                       ]
@@ -1121,6 +1165,28 @@
                       "path_regexp": {
                         "name": "cpm_hidden_wk",
                         "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_script0",
+                        "pattern": "(?i)\\.((php\\d*|phtml|phps)(~[^/]*|:[^/]*|[. _\\-]+(bak|backup|old|orig|save|sav|swp|swo|tmp|txt|copy|dist|\\d+)[^/]*|[. ]*)|inc[.: ]*)(/|$)"
                       }
                     }
                   ],
@@ -1290,6 +1356,28 @@
                       "path_regexp": {
                         "name": "cpm_hidden_wk",
                         "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_script0",
+                        "pattern": "(?i)\\.((php\\d*|phtml|phps)(~[^/]*|:[^/]*|[. _\\-]+(bak|backup|old|orig|save|sav|swp|swo|tmp|txt|copy|dist|\\d+)[^/]*|[. ]*)|inc[.: ]*)(/|$)"
                       }
                     }
                   ],
@@ -1937,6 +2025,28 @@
                 {
                   "match": [
                     {
+                      "path_regexp": {
+                        "name": "cpm_script0",
+                        "pattern": "(?i)\\.((php\\d*|phtml|phps)(~[^/]*|:[^/]*|[. _\\-]+(bak|backup|old|orig|save|sav|swp|swo|tmp|txt|copy|dist|\\d+)[^/]*|[. ]*)|inc[.: ]*)(/|$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
                       "file": {
                         "root": "/srv/www",
                         "try_files": [
@@ -2168,6 +2278,28 @@
                       "path_regexp": {
                         "name": "cpm_hidden_wk",
                         "pattern": "(?i)^/\\.well-known/(.*/)?(\\.|web\\.config[. ]*$)"
+                      }
+                    }
+                  ],
+                  "handle": [
+                    {
+                      "handler": "static_response",
+                      "status_code": 404,
+                      "body": "404 Not Found\n",
+                      "headers": {
+                        "Content-Type": [
+                          "text/plain; charset=utf-8"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "match": [
+                    {
+                      "path_regexp": {
+                        "name": "cpm_script0",
+                        "pattern": "(?i)\\.((php\\d*|phtml|phps)(~[^/]*|:[^/]*|[. _\\-]+(bak|backup|old|orig|save|sav|swp|swo|tmp|txt|copy|dist|\\d+)[^/]*|[. ]*)|inc[.: ]*)(/|$)"
                       }
                     }
                   ],

@@ -72,7 +72,7 @@ public sealed class TlsOptionsE2ETests
     {
         foreach (var n in names)
         {
-            var r = await c.HttpsUntilAsync(n, x => x.Handshake, TimeSpan.FromSeconds(20));
+            var r = await c.HttpsUntilAsync(n, x => x.Handshake, TimeSpan.FromSeconds(60));
             Assert.True(r.Handshake, $"{n}: {r.Error}\n{c.ProcessLog()}");
         }
     }

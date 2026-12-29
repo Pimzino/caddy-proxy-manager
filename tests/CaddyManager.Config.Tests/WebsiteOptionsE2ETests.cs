@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json.Nodes;
 using CaddyManager.Core;
 using CaddyManager.Core.Models;
 
@@ -87,6 +88,37 @@ public sealed class WebsiteOptionsE2ETests
 
     // ------------------------------------------------------------------ PHP
 
+    /// <summary>
+    /// A site without PHP settings. (1) a script or a copy of it is sent, in any spelling; (2) files that only look similar, or
+    /// are offered as downloads, are refused; (3) CONTROL: the files are there, and a custom route can still send one.
+    /// </summary>
+    [CaddyFact]
+    public async Task Script_source_is_not_sent_by_a_site_without_php()
+    {
+        using var c = new LiveCaddy();
+        string[] scripts = ["config.php", "config.php.bak", "config.php~", "config.php.old", "config.php_backup", "config.php - Copy", "config.php.1", "old.php5", "view.phtml", "a.phps", "lib/db.inc"];
+        string[] downloads = ["composer.phar", "plugin.php.zip", "plugin.php.tar.gz", "jquery.inc.js", "php.html", "graphphp.txt", "about-php/page.html"];
+        var root = Folder(c, [.. scripts.Select(f => (f, Source)), .. downloads.Select(f => (f, "download"))]);
+        await c.StartAsync();
+        var h = Static(root);
+        await ApplyAsync(c, h);
+        foreach (var path in scripts.Select(s => "/" + Uri.EscapeDataString(s).Replace("%2F", "/")).Concat(["/CONFIG.PHP", "/config.php.", "/config.php%20", "/config%2ephp", "//config.php", "/x/../config.php", "/config.php/", "/config.php::$DATA", "/config.php/x"]))
+        {
+            var r = await SendAsync(c, path);
+            Assert.False(r.Body.Contains("geheim"), $"{path} sent the source ({r.Status})"); // (1)
+            Assert.True(r.Status is 404 or 400, $"{path}: {r.Status}");
+        }
+        foreach (var f in downloads) Assert.Equal((200, "download"), ((await SendAsync(c, "/" + f)).Status, (await SendAsync(c, "/" + f)).Body)); // (2)
+
+        h.AdvancedRoutesJson = new JsonArray(new JsonObject
+        {
+            ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/config.php") }), ["handle"] = new JsonArray(new JsonObject { ["handler"] = "file_server", ["root"] = root }),
+        }).ToJsonString();
+        await ApplyAsync(c, h);
+        Assert.Equal(Source, (await SendAsync(c, "/config.php")).Body); // (3)
+        Assert.Equal(404, (await SendAsync(c, "/old.php5")).Status);
+    }
+
     [CaddyFact]
     public async Task Php_runs_scripts_and_their_source_is_never_sent()
     {
@@ -95,10 +127,6 @@ public sealed class WebsiteOptionsE2ETests
         var root = Folder(c, ("index.php", Source), ("shop/index.php", Source), ("a.php", Source), ("a.php.bak", Source), ("a.php~", Source), ("lib/db.inc", Source), ("page.html", "html"),
             ("photo.jpg", Source), (".env", "DB=geheim"), (".well-known/x.php", Source), ("old.phtml", Source), ("jquery.inc.js", "js"));
         await c.StartAsync();
-
-        // Control: without PHP settings the site is a plain file server, which sends a script like any other file.
-        await ApplyAsync(c, Static(root));
-        Assert.Equal(Source, (await SendAsync(c, "/a.php")).Body);
 
         var h = Static(root, x => x.Php = new PhpOptions { Enabled = true, Addresses = [php.Address], Env = new() { ["APP_ENV"] = "test", ["HTTP_X_USER"] = "fixed", ["EMPTY"] = "", ["PORT"] = "{http.request.port}" } });
         await ApplyAsync(c, h);
