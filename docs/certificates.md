@@ -253,7 +253,8 @@ rule on the **Notifications** page (Admin; see [Notifications](notifications.md)
 
 - **Expiring certificates**: every 6 hours, custom and ACME certificates are checked. A warning is raised when a
   certificate expires within the number of days set in **Warn this many days before expiry** (default 14), and an
-  error once it has expired. Internal certificates are not included, because Caddy renews them continuously.
+  error once it has expired. The alert is sent again every 24 hours by default until the certificate is renewed or
+  replaced. Internal certificates are not included, because Caddy renews them continuously.
 - **Unreadable certificates**: a custom certificate whose files cannot be read raises a warning.
 - **Certificates not issued**: every 5 minutes, each domain of an enabled host with Automatic (ACME) or Internal CA TLS
   must have a current certificate. If a domain still has none 10 minutes after the host was last changed, a warning

@@ -33,10 +33,10 @@ Use the severity selector to show only **Errors**, **Warnings**, **Recovered** o
 
 A problem that has a key is *open* from its first **Warning** or **Error** until its **Recovered** event.
 
-- **Repeats are suppressed during the cooldown.** While the problem stays open, the same event is not recorded or sent again. The cooldown is **Cooldown (minutes)** on the [Notifications](notifications.md) page, 30 minutes by default.
+- **A lasting problem is recorded again at most every 30 minutes,** the next time it is detected. Readiness failures and offline cluster servers are the exception: they are reported only once until they recover.
+- **Notifications repeat less often than events.** How often a lasting problem is sent again is set for each alert rule with **Send again while the problem lasts** on the [Notifications](notifications.md#alert-rules) page. If that is less than 30 minutes, the event is recorded as often too. Repeats that were only recorded do not show **Sent**.
 - **Higher severity breaks through.** If the problem gets worse (a warning becomes an error), the new event is recorded and sent straight away.
-- **After the cooldown, a persisting problem is recorded again,** the next time it is detected. Readiness failures and offline cluster servers are the exception: they are reported only once until they recover.
-- **Open problems survive a restart.** They are remembered when the Caddy Proxy Manager service restarts, so a recovery is still reported afterwards.
+- **Open problems survive a restart.** They are remembered when the Caddy Proxy Manager service restarts, so a recovery is still reported afterwards and the alert is not sent again early.
 
 ## What is monitored
 
@@ -44,7 +44,7 @@ The monitor starts 60 seconds after the Caddy Proxy Manager service starts and t
 
 - **Caddy.** Whether Caddy runs and its admin API answers. This is checked only when Caddy and its Windows service are installed.
 - **Upstreams.** The health of backends that Caddy tracks with a health check, while Caddy's admin API is reachable.
-- **Certificate expiry.** Certificates you added (uploaded, or taken from files, a PFX or the Windows certificate store) and ACME certificates, every 6 hours.
+- **Certificate expiry.** Certificates you added (uploaded, or taken from files, a PFX or the Windows certificate store) and ACME certificates, every 6 hours, or more often when the **Certificate expiring** alert is set to repeat more often.
 - **Missing certificates.** Hosts whose certificate has not been issued, every 5 minutes while Caddy is running.
 - **Readiness.** The readiness checks, run automatically once every 24 hours. The results of a run started with **Run checks** on the Readiness page are evaluated too.
 

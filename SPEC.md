@@ -254,7 +254,7 @@ All PowerShell is executed with `powershell.exe -NoProfile -NonInteractive -Exec
 - Upstreams (`ICaddyAdminClient.GetUpstreamsAsync`) and active health-check failures → Warning per upstream key `upstream:<addr>` (alertRule `upstreamUnhealthy`), Recovered when healthy.
 - Every 6h: certificates expiring within `CertificateExpiryDays` (from `ICertificateInventory`) → Warning key `cert-expiry:<id>` (alertRule `certificateExpiry`).
 - Readiness: re-run daily (via `IReadinessService`); new failures → Warning key `readiness:<checkId>` (alertRule `readinessFailure`).
-`EventSink.Raise` persists EventEntry (keep 90 days), applies per-key cooldown (`CooldownMinutes`),
+`EventSink.Raise` persists EventEntry (keep 90 days), records an open problem again at most every 30 min, sends it again per rule (`Repeat*Minutes`),
 sends notifications for enabled alert rules via INotifier, writes to Windows Event Log (source
 `Caddy Proxy Manager`, when enabled and on Windows). E-mail: MailKit, plain-text + simple HTML body with
 server name, event, time (UTC and local), details, link to the UI.
@@ -278,7 +278,7 @@ tables with status and add/edit dialogs with tabs, in a modern admin-console loo
 - Readiness page: machine summary (hostname, OS, domain, network profiles), checks grouped by category with status icons, expandable details, copyable PowerShell scripts, "Fix" buttons (admin), "Run checks" button, GPO script panel with copy/download when domain joined.
 - Caddy page: service state + Start/Stop/Restart/Install service; binary installed vs supported version with release notes; "Update to vX" button → job progress log (poll `/api/jobs/{id}`); plugins page with catalog search, desired plugins list, "Save & install" action; configuration page with generated/running JSON viewer, revisions list, apply button, Caddyfile mode editor.
 - Certificates: table incl. ACME/internal/custom with expiry colour, "Add certificate" dialog (Upload PEM, Upload PFX, Paste PEM, Reference file path on disk/share), used-by hosts, download internal root CA.
-- Settings: Caddy (ACME email/CA/EAB, ports, HTTP/3, default site, trusted proxies, log level, cert store path, config mode), Updates (auto check/install, interval, outbound proxy), UI (port, bind, HTTPS), Notifications (SMTP form + test button, webhook, alert rule toggles, cooldown).
+- Settings: Caddy (ACME email/CA/EAB, ports, HTTP/3, default site, trusted proxies, log level, cert store path, config mode), Updates (auto check/install, interval, outbound proxy), UI (port, bind, HTTPS), Notifications (SMTP form + test button, webhook, alert rule toggles with repeat times).
 - First run: Setup page (token from `C:\ProgramData\CaddyProxyManager\setup-token.txt`, admin email/name/password); Login page.
 - API client: `fetch` wrapper with `credentials: 'same-origin'`, `X-CPM-Request: 1` on non-GET, problem+json error parsing, 401 → redirect to /login (or /setup when needsSetup).
 - Role-aware UI: hide/disable mutations for viewers, admin-only sections for admins.

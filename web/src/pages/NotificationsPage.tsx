@@ -66,6 +66,33 @@ const WEBHOOK_FORMATS: { value: WebhookFormat; label: string; hint: string }[] =
   },
 ];
 
+const REPEAT_OPTIONS: { value: number; label: string }[] = [
+  { value: 30, label: 'Every 30 minutes' },
+  { value: 60, label: 'Every hour' },
+  { value: 360, label: 'Every 6 hours' },
+  { value: 720, label: 'Every 12 hours' },
+  { value: 1440, label: 'Every 24 hours' },
+  { value: 4320, label: 'Every 3 days' },
+  { value: 10080, label: 'Every 7 days' },
+];
+
+function RepeatField({ value, onChange, error }: { value: number; onChange: (v: number) => void; error?: string }) {
+  // A value from an older version or the API stays selectable.
+  const custom = REPEAT_OPTIONS.every((o) => o.value !== value);
+  return (
+    <Field label="Send again while the problem lasts" error={error} className="max-w-xs">
+      <Select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {custom && <option value={value}>{value === 0 ? 'At every check' : `Every ${value} minutes`}</option>}
+        {REPEAT_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const M365_SCRIPT = `# Exchange Online PowerShell (Connect-ExchangeOnline), as an Exchange administrator.
@@ -97,7 +124,6 @@ function validate(f: NotificationSettingsInput, hasClientSecret: boolean, hasPas
     if (f.recipients.length === 0) e.recipients = 'Add at least one recipient.';
   }
   if (f.webhookEnabled && !isAbsoluteHttpUrl(f.webhookUrl ?? '')) e.webhookUrl = 'Enter an absolute http(s) URL.';
-  if (!(f.cooldownMinutes >= 0)) e.cooldownMinutes = 'Enter 0 or more minutes.';
   if (f.alertCertificateExpiry && !(f.certificateExpiryDays >= 1 && f.certificateExpiryDays <= 365)) e.certificateExpiryDays = 'Enter 1–365 days.';
   return e;
 }
@@ -335,15 +361,28 @@ function NotificationsForm({ settings }: { settings: NotificationSettings }) {
           <SwitchField label="Write to the Windows Event Log" checked={form.writeWindowsEventLog} onChange={(v) => set('writeWindowsEventLog', v)} />
         </FormSection>
         <FormSection title="Alert rules" description="Which events send notifications. All events are always recorded on the Events page.">
-          <SwitchField label="Caddy is down" description="Service stopped or admin API unreachable." checked={form.alertCaddyDown} onChange={(v) => set('alertCaddyDown', v)} />
+          <div className="flex flex-col gap-3">
+            <SwitchField label="Caddy is down" description="Service stopped or admin API unreachable." checked={form.alertCaddyDown} onChange={(v) => set('alertCaddyDown', v)} />
+            {form.alertCaddyDown && (
+              <RepeatField value={form.repeatCaddyDownMinutes} onChange={(v) => set('repeatCaddyDownMinutes', v)} error={errors.repeatCaddyDownMinutes} />
+            )}
+          </div>
           <SwitchField label="Configuration rejected" description="Caddy refused a generated configuration." checked={form.alertConfigFailure} onChange={(v) => set('alertConfigFailure', v)} />
-          <SwitchField label="Upstream unhealthy" description="A proxy backend fails health checks." checked={form.alertUpstreamUnhealthy} onChange={(v) => set('alertUpstreamUnhealthy', v)} />
+          <div className="flex flex-col gap-3">
+            <SwitchField label="Upstream unhealthy" description="A proxy backend fails health checks." checked={form.alertUpstreamUnhealthy} onChange={(v) => set('alertUpstreamUnhealthy', v)} />
+            {form.alertUpstreamUnhealthy && (
+              <RepeatField value={form.repeatUpstreamUnhealthyMinutes} onChange={(v) => set('repeatUpstreamUnhealthyMinutes', v)} error={errors.repeatUpstreamUnhealthyMinutes} />
+            )}
+          </div>
           <div className="flex flex-col gap-3">
             <SwitchField label="Certificate expiring" checked={form.alertCertificateExpiry} onChange={(v) => set('alertCertificateExpiry', v)} />
             {form.alertCertificateExpiry && (
-              <Field label="Warn this many days before expiry" error={errors.certificateExpiryDays} className="max-w-xs">
-                <NumberInput min={1} max={365} value={form.certificateExpiryDays} onValueChange={(v) => set('certificateExpiryDays', v)} />
-              </Field>
+              <>
+                <Field label="Warn this many days before expiry" error={errors.certificateExpiryDays} className="max-w-xs">
+                  <NumberInput min={1} max={365} value={form.certificateExpiryDays} onValueChange={(v) => set('certificateExpiryDays', v)} />
+                </Field>
+                <RepeatField value={form.repeatCertificateExpiryMinutes} onChange={(v) => set('repeatCertificateExpiryMinutes', v)} error={errors.repeatCertificateExpiryMinutes} />
+              </>
             )}
           </div>
           <SwitchField label="Updates" description="A new Caddy Proxy Manager version is available, or installing Caddy failed or needs an upload." checked={form.alertUpdateAvailable} onChange={(v) => set('alertUpdateAvailable', v)} />
@@ -363,9 +402,6 @@ function NotificationsForm({ settings }: { settings: NotificationSettings }) {
             onChange={(v) => set('autoRestartCaddy', v)}
           />
           <SwitchField label="Send recovery notices" description="Notify when a problem clears." checked={form.sendRecoveryNotices} onChange={(v) => set('sendRecoveryNotices', v)} />
-          <Field label="Cooldown (minutes)" hint="Minimum time between repeated alerts for the same problem." error={errors.cooldownMinutes} className="max-w-xs">
-            <NumberInput min={0} value={form.cooldownMinutes} onValueChange={(v) => set('cooldownMinutes', v)} />
-          </Field>
         </FormSection>
       </Card>
     </form>

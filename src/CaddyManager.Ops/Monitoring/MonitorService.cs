@@ -12,7 +12,7 @@ namespace CaddyManager.Ops.Monitoring;
 
 /// <summary>
 /// Periodic health monitoring (SPEC "Monitoring &amp; alerts"): Caddy down + auto restart, upstream health,
-/// certificate expiry (every 6h) and daily readiness. Config/Platform services are resolved lazily and
+/// certificate expiry (every 6h, or as often as its alert repeats) and daily readiness. Config/Platform services are resolved lazily and
 /// every probe is isolated so one failing dependency never stops the others.
 /// </summary>
 internal sealed class MonitorService(
@@ -233,7 +233,10 @@ internal sealed class MonitorService(
     private async Task CheckCertificatesAsync(NotificationSettings settings, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        if (now - _lastCertCheck < _o.CertificateCheckInterval) return;
+        // An alert that repeats more often than the check runs needs the check to run as often.
+        var repeat = TimeSpan.FromMinutes(settings.RepeatCertificateExpiryMinutes);
+        if (repeat < _o.CertificateMissingInterval) repeat = _o.CertificateMissingInterval;
+        if (now - _lastCertCheck < (repeat < _o.CertificateCheckInterval ? repeat : _o.CertificateCheckInterval)) return;
         var inventory = services.GetService<ICertificateInventory>();
         if (inventory is null) return;
         _lastCertCheck = now;

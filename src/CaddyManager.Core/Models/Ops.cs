@@ -50,7 +50,7 @@ public sealed class EventEntry : Entity
     public string Category { get; set; } = "";
     public string Message { get; set; } = "";
     public string? Details { get; set; }
-    /// <summary>Dedup key for cooldown/recovery tracking, e.g. "caddy-down" or "cert-expiry:{id}".</summary>
+    /// <summary>Identifies the problem for repeat/recovery tracking, e.g. "caddy-down" or "cert-expiry:{id}".</summary>
     public string? Key { get; set; }
     public bool Notified { get; set; }
 }

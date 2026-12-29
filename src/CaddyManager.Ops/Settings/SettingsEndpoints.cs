@@ -62,7 +62,13 @@ internal static class SettingsEndpoints
             if (next.WebhookEnabled || next.WebhookUrl is not null)
                 v.Require(next.WebhookUrl is not null && Uri.TryCreate(next.WebhookUrl, UriKind.Absolute, out var u) && (u.Scheme == "https" || u.Scheme == "http"),
                     "webhookUrl", "Webhook URL must be an absolute http(s) URL.");
-            v.Require(next.CooldownMinutes is >= 0 and <= 10080, "cooldownMinutes", "Cooldown must be between 0 and 10080 minutes.");
+            foreach (var (minutes, field) in new[]
+                     {
+                         (next.RepeatCaddyDownMinutes, "repeatCaddyDownMinutes"),
+                         (next.RepeatUpstreamUnhealthyMinutes, "repeatUpstreamUnhealthyMinutes"),
+                         (next.RepeatCertificateExpiryMinutes, "repeatCertificateExpiryMinutes"),
+                     })
+                v.Require(minutes is >= 0 and <= 10080, field, "The repeat time must be between 0 and 10080 minutes (7 days).");
             v.Require(next.CertificateExpiryDays is >= 1 and <= 365, "certificateExpiryDays", "Certificate expiry warning must be between 1 and 365 days.");
             if (!v.IsValid) return v.ToResult();
 

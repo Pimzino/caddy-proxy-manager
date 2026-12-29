@@ -4,6 +4,7 @@ using CaddyManager.Core;
 using CaddyManager.Core.Contracts;
 using CaddyManager.Core.Infrastructure;
 using CaddyManager.Core.Models;
+using CaddyManager.Ops.Events;
 using CaddyManager.Ops.Monitoring;
 
 namespace CaddyManager.Ops.Tests;
@@ -113,6 +114,43 @@ public class MonitorTests
         Assert.Equal(EventSeverity.Recovered, Events(app, "upstream:10.0.0.5:8080").Last().Severity);
         Assert.Equal(EventSeverity.Recovered, Events(app, "cert-expiry:c1").Last().Severity);
         Assert.Equal(EventSeverity.Recovered, Events(app, "readiness:firewall.tcp443").Last().Severity);
+    }
+
+    [Theory]
+    [InlineData(1440, 360)] // default: the certificate check runs every 6 hours, from the last start
+    [InlineData(60, 60)]    // more often than that: the check follows
+    public async Task An_expiring_certificate_is_sent_once_per_repeat_time_also_across_restarts(int minutes, int checkMinutes)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = await TestApp.StartAsync(time: clock);
+        var settings = app.Store.GetSettings<NotificationSettings>();
+        settings.RepeatCertificateExpiryMinutes = minutes;
+        app.Store.SaveSettings(settings);
+        app.Certificates.Certificates =
+            [new CertificateInfo { Id = "c1", Kind = CertificateKind.Custom, Name = "shop", DaysRemaining = 10, NotAfter = clock.GetUtcNow().UtcDateTime.AddDays(10) }];
+        var sp = app.Services;
+        var sink = sp.GetRequiredService<EventSink>();
+        var monitor = sp.GetRequiredService<MonitorService>();
+        for (var tick = 0; tick <= 60 * 120; tick++) // every 30 seconds for 60 hours
+        {
+            if (tick == 9 * 120 + 7)
+            {
+                // The manager restarts after nine hours: new objects, same database.
+                await HttpExtensions.WaitUntilAsync(() => sink.PendingDispatches == 0);
+                sink = ActivatorUtilities.CreateInstance<EventSink>(sp);
+                monitor = ActivatorUtilities.CreateInstance<MonitorService>(sp, sink);
+            }
+            await monitor.TickAsync(CancellationToken.None);
+            clock.Advance(TimeSpan.FromSeconds(30));
+        }
+        await HttpExtensions.WaitUntilAsync(() => sink.PendingDispatches == 0);
+        var sent = Events(app, "cert-expiry:c1").Where(e => e.Notified).Select(e => e.CreatedAt).Order().ToList();
+        Assert.Equal(app.Notifier!.Sent.Count, sent.Count);
+        var gaps = sent.Zip(sent.Skip(1), (a, b) => (b - a).TotalMinutes).ToList();
+        // Never early. The restart moves the check times, which delays one reminder by less than one check interval.
+        Assert.All(gaps, g => Assert.InRange(g, minutes, minutes + checkMinutes));
+        Assert.InRange(gaps.Count(g => g > minutes + 1), 0, 1);
+        Assert.True(60 * 60 - (sent[^1] - sent[0]).TotalMinutes < minutes + 1, "the reminders stopped");
     }
 
     [Fact]

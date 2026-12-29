@@ -1,6 +1,6 @@
 # Notifications
 
-The **Notifications** page decides how Caddy Proxy Manager tells you about problems: by e-mail, by webhook to a chat channel or automation tool, and in the Windows Event Log. It also holds the alert rules, automatic Caddy restarts and the cooldown between repeated alerts. Only the **Admin** role can open this page.
+The **Notifications** page decides how Caddy Proxy Manager tells you about problems: by e-mail, by webhook to a chat channel or automation tool, and in the Windows Event Log. It also holds the alert rules, how often a lasting problem is sent again, and automatic Caddy restarts. Only the **Admin** role can open this page.
 
 Every event is recorded on the [Events](events.md) page, whatever you set here. This page only controls which events are also sent, and where.
 
@@ -178,6 +178,14 @@ The alert rules decide which events are sent by e-mail and webhook. All rules ar
 | Readiness check failures | A readiness run (daily or started with **Run checks**) finds a new failure. |
 | Server offline | A cluster node stopped answering the primary (3 missed heartbeats, about 45 seconds). Only a primary sends it. |
 
+- **Send again while the problem lasts.** This setting appears under the rules whose problems last. A problem is sent when it starts, then again after this time for as long as it lasts, from every 30 minutes to every 7 days.
+  - **Caddy is down**: every hour by default.
+  - **Upstream unhealthy** and **Certificate expiring**: every 24 hours by default.
+  - It applies to e-mail and webhooks alike, for each problem separately, and restarting the server does not start it again.
+  - Certificates are checked every 6 hours, so a reminder for one can come up to 6 hours late after a restart.
+  - A problem that gets worse, for example a certificate that expires, is sent straight away. So is one that comes back after it recovered.
+  - If no channel could deliver the alert, it is sent again the next time the problem is recorded.
+- **The other rules have no such setting.** A readiness failure, an offline server and a new version are sent once. A rejected configuration, a failed backup and a failed Caddy update are sent when they happen, at most once every 30 minutes for the same problem.
 - **Certificate expiry threshold.** **Warn this many days before expiry** appears when **Certificate expiring** is on. It accepts 1–365 days and defaults to 14. The Dashboard uses the same number for **expiring soon**.
 - **Not covered by any rule:** some events are recorded but never sent, for example traffic statistics problems and failed notifications. The [Events](events.md#event-reference) page lists the rule for every event.
 
@@ -187,7 +195,6 @@ The alert rules decide which events are sent by e-mail and webhook. All rules ar
 |---|---|---|
 | Restart Caddy automatically | On | When Caddy is down, the manager tries to start it, at most 3 times in 10 minutes. It does not restart Caddy after a user stopped it. |
 | Send recovery notices | On | Sends a **Recovered** message when a problem clears. The problem's alert rule must also be on. |
-| Cooldown (minutes) | `30` | Minimum time between repeated alerts for the same problem, 0–10080. During the cooldown the repeat is neither sent nor recorded, unless the problem gets worse. |
 
 ## When delivery fails
 
