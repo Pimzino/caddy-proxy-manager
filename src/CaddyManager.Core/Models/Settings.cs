@@ -278,17 +278,35 @@ public sealed class NotificationSettings : ISettingsDocument
 
     // Alert rules
     public bool AlertCaddyDown { get; set; } = true;
+    /// <summary>Minutes between notifications while Caddy stays down. The Repeat* values apply only while a problem lasts.</summary>
+    public int RepeatCaddyDownMinutes { get; set; } = 60;
     public bool AlertConfigFailure { get; set; } = true;
     public bool AlertUpstreamUnhealthy { get; set; } = true;
+    public int RepeatUpstreamUnhealthyMinutes { get; set; } = 1440;
     public bool AlertCertificateExpiry { get; set; } = true;
     public int CertificateExpiryDays { get; set; } = 14;
+    public int RepeatCertificateExpiryMinutes { get; set; } = 1440;
     public bool AlertUpdateAvailable { get; set; } = true;
     public bool AlertReadinessFailure { get; set; } = true;
     /// <summary>A cluster node stopped answering the primary (alertRule "serverOffline").</summary>
     public bool AlertServerOffline { get; set; } = true;
     public bool AutoRestartCaddy { get; set; } = true;
-    public int CooldownMinutes { get; set; } = 30;
     public bool SendRecoveryNotices { get; set; } = true;
+
+    /// <summary>
+    /// Read-only migration: up to v1.7.0 one cooldown (default 30) covered every rule. A value the administrator chose
+    /// is kept for the rules that repeat; the old default gives way to the new ones. Certificates were checked every
+    /// 6 hours whatever the cooldown, so a shorter one must not make their alerts more frequent. Never written (no getter).
+    /// </summary>
+    public int CooldownMinutes
+    {
+        set
+        {
+            if (value == 30) return;
+            RepeatCaddyDownMinutes = RepeatUpstreamUnhealthyMinutes = value;
+            RepeatCertificateExpiryMinutes = Math.Max(value, 360);
+        }
+    }
 }
 
 /// <summary>Management UI listener. Owned by the Ops module; applied by the host at startup.</summary>

@@ -19,7 +19,7 @@ public class EventSinkTests
     private static void EnableChannels(TestApp app, Action<NotificationSettings>? tweak = null)
     {
         var s = app.Store.GetSettings<NotificationSettings>();
-        s.CooldownMinutes = 30;
+        s.RepeatCaddyDownMinutes = 30;
         tweak?.Invoke(s);
         app.Store.SaveSettings(s);
     }
@@ -69,6 +69,101 @@ public class EventSinkTests
         sink.Raise(EventSeverity.Error, "upstream", "down", key: "upstream:a", alertRule: "upstreamUnhealthy");
         await HttpExtensions.WaitUntilAsync(() => notifier.Sent.Count == 6);
     }
+
+    [Fact]
+    public async Task A_lasting_problem_is_recorded_every_30_minutes_and_sent_once_per_repeat_time()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = await TestApp.StartAsync(time: time);
+        var sink = app.Services.GetRequiredService<IEventSink>();
+        // Defaults: upstream every 24 hours. Found every 5 minutes for 25 hours.
+        for (var i = 0; i <= 25 * 12; i++)
+        {
+            sink.Raise(EventSeverity.Warning, "upstream", "down", key: "upstream:a", alertRule: "upstreamUnhealthy");
+            time.Advance(TimeSpan.FromMinutes(5));
+        }
+        await Settled(sink);
+        Assert.Equal(51, app.Store.Col<EventEntry>().Count(e => e.Key == "upstream:a"));
+        Assert.Equal(2, app.Notifier!.Sent.Count);
+
+        // Getting worse is sent straight away; falling back to the lower severity is not.
+        sink.Raise(EventSeverity.Error, "upstream", "worse", key: "upstream:a", alertRule: "upstreamUnhealthy");
+        time.Advance(TimeSpan.FromMinutes(31));
+        sink.Raise(EventSeverity.Warning, "upstream", "down", key: "upstream:a", alertRule: "upstreamUnhealthy");
+        await Settled(sink);
+        Assert.Equal(3, app.Notifier.Sent.Count);
+    }
+
+    [Fact]
+    public async Task An_alert_that_reached_nobody_is_sent_again_when_next_recorded()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = await TestApp.StartAsync(time: time);
+        var sink = app.Services.GetRequiredService<IEventSink>();
+        void Down() => sink.Raise(EventSeverity.Warning, "upstream", "down", key: "upstream:a", alertRule: "upstreamUnhealthy");
+        app.Notifier!.Fail = true;
+        Down();
+        await Settled(sink);
+        app.Notifier.Fail = false;
+        time.Advance(TimeSpan.FromMinutes(5));
+        Down();
+        await Settled(sink);
+        Assert.Empty(app.Notifier.Sent);
+        time.Advance(TimeSpan.FromMinutes(26));
+        Down();
+        await Settled(sink);
+        Assert.Single(app.Notifier.Sent);
+    }
+
+    [Theory]
+    [InlineData(30, 60, 1440, 1440)]    // the old default gives way to the new ones
+    [InlineData(720, 720, 720, 720)]    // a chosen value is kept
+    [InlineData(240, 240, 240, 360)]    // certificates were never sent more often than their 6-hourly check
+    [InlineData(5, 5, 5, 360)]
+    [InlineData(0, 0, 0, 360)]
+    public void The_cooldown_of_older_versions_is_carried_over(int old, int caddyDown, int upstream, int certificate)
+    {
+        var s = JsonSerializer.Deserialize<NotificationSettings>($"{{\"alertCaddyDown\":true,\"cooldownMinutes\":{old},\"sendRecoveryNotices\":true}}", JsonDefaults.Storage)!;
+        Assert.Equal((caddyDown, upstream, certificate), (s.RepeatCaddyDownMinutes, s.RepeatUpstreamUnhealthyMinutes, s.RepeatCertificateExpiryMinutes));
+        s.RepeatCaddyDownMinutes = 15;
+        var json = JsonSerializer.Serialize(s, JsonDefaults.Storage);
+        Assert.DoesNotContain("cooldown", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(15, JsonSerializer.Deserialize<NotificationSettings>(json, JsonDefaults.Storage)!.RepeatCaddyDownMinutes);
+    }
+
+    [Fact]
+    public async Task An_alert_delivered_by_one_of_two_channels_is_not_sent_again_after_a_restart()
+    {
+        await using var smtp = new SmtpTestServer();
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = await TestApp.StartAsync(time: time, fakeNotifier: false);
+        var s = app.Store.GetSettings<NotificationSettings>();
+        (s.SmtpEnabled, s.SmtpHost, s.SmtpPort, s.SmtpSecurity, s.SmtpAuth) = (true, "127.0.0.1", smtp.Port, SmtpSecurity.None, SmtpAuthMode.None);
+        (s.SmtpFrom, s.Recipients) = ("caddy@example.com", ["ops@example.com"]);
+        (s.WebhookEnabled, s.WebhookUrl) = (true, "http://127.0.0.1:1/"); // nothing listens there
+        app.Store.SaveSettings(s);
+        void Down(IEventSink to) => to.Raise(EventSeverity.Warning, "upstream", "down", key: "upstream:a", alertRule: "upstreamUnhealthy");
+
+        var sink = app.Services.GetRequiredService<EventSink>();
+        Down(sink);
+        await Settled(sink);
+        Assert.Single(smtp.Messages);
+        Assert.False(app.Store.Col<EventEntry>().FindOne(e => e.Key == "upstream:a").Notified); // not "Sent": the webhook failed
+
+        time.Advance(TimeSpan.FromHours(1));
+        var restarted = ActivatorUtilities.CreateInstance<EventSink>(app.Services);
+        Down(restarted);
+        await Settled(restarted);
+        Assert.Equal(2, app.Store.Col<EventEntry>().Count(e => e.Key == "upstream:a"));
+        Assert.Single(smtp.Messages);
+
+        time.Advance(TimeSpan.FromHours(23));
+        Down(restarted);
+        await Settled(restarted);
+        Assert.Equal(2, smtp.Messages.Count);
+    }
+
+    private static Task Settled(IEventSink sink) => HttpExtensions.WaitUntilAsync(() => ((EventSink)sink).PendingDispatches == 0);
 
     [Fact]
     public async Task Disabled_alert_rule_records_but_does_not_notify()
@@ -231,7 +326,7 @@ public class NotificationChannelTests
         var put = await admin.PutJsonAsync("api/settings/notifications", new
         {
             smtpUsername = "mailer", smtpPassword = "s3cret-value", smtpPasswordProtected = "attacker-controlled", hasSmtpPassword = false,
-            smtpSecurity = "sslOnConnect", cooldownMinutes = 5,
+            smtpSecurity = "sslOnConnect", repeatCertificateExpiryMinutes = 5,
         });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var text = await put.Content.ReadAsStringAsync();
@@ -245,10 +340,10 @@ public class NotificationChannelTests
         Assert.NotEqual("s3cret-value", stored.SmtpPasswordProtected);
         Assert.NotEqual("attacker-controlled", stored.SmtpPasswordProtected);
         Assert.Equal("s3cret-value", app.Services.GetRequiredService<ISecretProtector>().Unprotect(stored.SmtpPasswordProtected!));
-        Assert.Equal(5, stored.CooldownMinutes);
+        Assert.Equal(5, stored.RepeatCertificateExpiryMinutes);
 
         // absent/null = unchanged
-        await admin.PutJsonAsync("api/settings/notifications", new { smtpPassword = (string?)null, cooldownMinutes = 7 });
+        await admin.PutJsonAsync("api/settings/notifications", new { smtpPassword = (string?)null, repeatCertificateExpiryMinutes = 7 });
         Assert.NotNull(app.Store.GetSettings<NotificationSettings>().SmtpPasswordProtected);
         Assert.Equal("mailer", app.Store.GetSettings<NotificationSettings>().SmtpUsername);
         // "" = clear
@@ -257,6 +352,7 @@ public class NotificationChannelTests
         Assert.Null(app.Store.GetSettings<NotificationSettings>().SmtpPasswordProtected);
 
         // validation
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutJsonAsync("api/settings/notifications", new { repeatCaddyDownMinutes = 10081 })).StatusCode);
         var invalid = await admin.PutJsonAsync("api/settings/notifications", new { smtpEnabled = true, smtpHost = "", recipients = new[] { "nope" } });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         var badType = await admin.PutJsonAsync("api/settings/notifications", new { smtpPort = "abc" });

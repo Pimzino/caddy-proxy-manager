@@ -149,11 +149,11 @@ public interface IAuditLog
     void RecordAs(string userName, string action, string objectType, string? objectId = null, string? objectName = null, string? details = null);
 }
 
-/// <summary>Raise operational events. Handles persistence, cooldown and notification fan-out.</summary>
+/// <summary>Raise operational events. Handles persistence, repeats and notification fan-out.</summary>
 public interface IEventSink
 {
     /// <summary>
-    /// key: dedup key for cooldown. When a later event with the same key has Severity=Recovered,
+    /// key: identifies the problem, so repeats are held back. When a later event with the same key has Severity=Recovered,
     /// a recovery notice is sent (if enabled) and the key's alert state clears.
     /// alertRule: which NotificationSettings.Alert* toggle governs notification (e.g. "caddyDown").
     /// </summary>

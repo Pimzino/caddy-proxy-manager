@@ -822,16 +822,19 @@ export interface NotificationSettings {
   webhookFormat: WebhookFormat;
   writeWindowsEventLog: boolean;
   alertCaddyDown: boolean;
+  /** Minutes between notifications while the problem lasts (0–10080). */
+  repeatCaddyDownMinutes: number;
   alertConfigFailure: boolean;
   alertUpstreamUnhealthy: boolean;
+  repeatUpstreamUnhealthyMinutes: number;
   alertCertificateExpiry: boolean;
   certificateExpiryDays: number;
+  repeatCertificateExpiryMinutes: number;
   alertUpdateAvailable: boolean;
   alertReadinessFailure: boolean;
   /** A cluster node stopped answering the primary. */
   alertServerOffline: boolean;
   autoRestartCaddy: boolean;
-  cooldownMinutes: number;
   sendRecoveryNotices: boolean;
 }
 

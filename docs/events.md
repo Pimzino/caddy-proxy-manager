@@ -33,10 +33,10 @@ Use the severity selector to show only **Errors**, **Warnings**, **Recovered** o
 
 A problem that has a key is *open* from its first **Warning** or **Error** until its **Recovered** event.
 
-- **Repeats are suppressed during the cooldown.** While the problem stays open, the same event is not recorded or sent again. The cooldown is **Cooldown (minutes)** on the [Notifications](notifications.md) page, 30 minutes by default.
+- **A lasting problem is recorded again at most every 30 minutes,** the next time it is detected. Readiness failures, offline cluster servers and automatic restarts that gave up are the exception: they are reported only once until they recover.
+- **Notifications repeat less often than events.** How often a lasting problem is sent again is set for each alert rule with **Send again while the problem lasts** on the [Notifications](notifications.md#alert-rules) page. If that is less than 30 minutes, the event is recorded as often too. Repeats that were only recorded do not show **Sent**.
 - **Higher severity breaks through.** If the problem gets worse (a warning becomes an error), the new event is recorded and sent straight away.
-- **After the cooldown, a persisting problem is recorded again,** the next time it is detected. Readiness failures and offline cluster servers are the exception: they are reported only once until they recover.
-- **Open problems survive a restart.** They are remembered when the Caddy Proxy Manager service restarts, so a recovery is still reported afterwards.
+- **Open problems survive a restart.** They are remembered when the Caddy Proxy Manager service restarts, so a recovery is still reported afterwards and the alert is not sent again early.
 
 ## What is monitored
 
@@ -44,7 +44,7 @@ The monitor starts 60 seconds after the Caddy Proxy Manager service starts and t
 
 - **Caddy.** Whether Caddy runs and its admin API answers. This is checked only when Caddy and its Windows service are installed.
 - **Upstreams.** The health of backends that Caddy tracks with a health check, while Caddy's admin API is reachable.
-- **Certificate expiry.** Certificates you added (uploaded, or taken from files, a PFX or the Windows certificate store) and ACME certificates, every 6 hours.
+- **Certificate expiry.** Certificates you added (uploaded, or taken from files, a PFX or the Windows certificate store) and ACME certificates, every 6 hours, or more often when the **Certificate expiring** alert is set to repeat more often.
 - **Missing certificates.** Hosts whose certificate has not been issued, every 5 minutes while Caddy is running.
 - **Readiness.** The readiness checks, run automatically once every 24 hours. The results of a run started with **Run checks** on the Readiness page are evaluated too.
 
@@ -74,7 +74,7 @@ The **Alert rule** column names the switch in **Administration › Notifications
 | Caddy is not running (state: …) / Caddy is running but its admin API is not reachable | Error | Two checks in a row, 30 seconds apart, find Caddy down while it should run. Not raised while Caddy is starting or stopping, during an update job, or after a user stopped Caddy. | **Caddy is running again** once it runs and answers. **Caddy is no longer expected to run** if the program or service was removed. | Caddy is down |
 | Automatic restart of Caddy attempted (n/3) | Info | **Restart Caddy automatically** is on and the manager tries to start Caddy. | — | none |
 | Automatic restart of Caddy failed (n/3) | Error | That attempt failed. | — | none |
-| Automatic restart of Caddy gave up after 3 attempts in 10 minutes | Error | Three attempts within 10 minutes did not help. Start Caddy yourself after checking the Caddy log. | **Caddy is running again after automatic restarts gave up** | Caddy is down |
+| Automatic restart of Caddy gave up after 3 attempts in 10 minutes | Error | Three attempts within 10 minutes did not help. Reported once per outage. Start Caddy yourself after checking the Caddy log. | **Caddy is running again after automatic restarts gave up** | Caddy is down |
 | Caddy is not installed and the automatic installation failed | Error | When the manager starts, Caddy is missing and could not be downloaded, for example on a server without internet access. | **Caddy is installed** | Caddy is down |
 | Registering the Caddy Windows service failed | Error | The Caddy service could not be created. | — | Caddy is down |
 | Caddy failed to start / Caddy failed to restart | Error | When the manager started, it could not start Caddy, or could not restart it to apply changed service settings. | With the Caddy-down event above. | Caddy is down |
@@ -101,7 +101,7 @@ The **Alert rule** column names the switch in **Administration › Notifications
 |---|---|---|---|---|
 | Certificate '…' expires in N day(s) | Warning | A certificate you added, or an ACME certificate, is within **Warn this many days before expiry** (14 by default). Checked every 6 hours. | **Certificate … is no longer expiring** after renewal or replacement. | Certificate expiring |
 | Certificate '…' expired on … | Error | The certificate has expired. | Same as above. | Certificate expiring |
-| Certificate '…' cannot be read | Warning | The certificate or key file cannot be read. | Same as above. | Certificate expiring |
+| Certificate '…' cannot be read | Warning | The certificate or key file cannot be read. | **Certificate … can be read again or was removed.** | Certificate expiring |
 | No certificate has been issued for `<domain>` | Warning | An enabled host with ACME or internal TLS has no certificate 10 minutes after it was last changed. The details include hints and Caddy's last certificate errors. Checked every 5 minutes while Caddy runs, in managed mode only. | **The certificate for … has been issued**, or the host no longer needs one. | Certificate expiring |
 | Certificate '…' could not be synchronised with its source. | Warning | A certificate taken from a file, PFX or the Windows certificate store could not be updated from its source. | **Certificate '…' is synchronised with its source again.** | Certificate expiring |
 

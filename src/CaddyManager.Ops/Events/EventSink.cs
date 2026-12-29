@@ -12,8 +12,9 @@ internal interface IAlertState
 }
 
 /// <summary>
-/// Central event pipeline: persist → cooldown per key → Windows Event Log → notifications (SMTP/webhook)
-/// for enabled alert rules. Recovery notices are sent once when a previously active key recovers.
+/// Central event pipeline: persist → Windows Event Log → notifications (SMTP/webhook) for enabled alert rules.
+/// A problem that lasts is recorded again at most every <see cref="RecordInterval"/> and sent again at most once per
+/// repeat time of its alert rule. Recovery notices are sent once when a previously active key recovers.
 /// Raise() never throws and never blocks on network I/O.
 /// </summary>
 internal sealed class EventSink(
@@ -25,12 +26,18 @@ internal sealed class EventSink(
 {
     public const string NotificationCategory = "notification";
 
+    /// <summary>Repeats of an open problem are recorded at most this often (or as often as its rule sends, if that is more).</summary>
+    internal static readonly TimeSpan RecordInterval = TimeSpan.FromMinutes(30);
+
     private sealed class KeyState
     {
         public DateTime LastRaisedAt;
         public EventSeverity LastSeverity;
         public bool Active;
         public string? AlertRule;
+        /// <summary>Last notification since the problem opened; null = none, or its delivery failed.</summary>
+        public DateTime? NotifiedAt;
+        public EventSeverity NotifiedSeverity;
     }
 
     private readonly object _lock = new();
@@ -58,6 +65,8 @@ internal sealed class EventSink(
         var settings = LoadSettings();
         var now = time.GetUtcNow().UtcDateTime;
         var shouldNotify = false;
+        // Never notify about notification failures.
+        var canNotify = category != NotificationCategory && (notifier is not Notifier || Notifier.HasEnabledChannel(settings));
 
         if (!string.IsNullOrEmpty(key))
         {
@@ -76,15 +85,17 @@ internal sealed class EventSink(
                     st.Active = false;
                     st.LastSeverity = EventSeverity.Recovered;
                     st.LastRaisedAt = now;
-                    shouldNotify = settings.SendRecoveryNotices && IsRuleEnabled(settings, alertRule);
+                    st.NotifiedAt = null;
+                    shouldNotify = canNotify && settings.SendRecoveryNotices && IsRuleEnabled(settings, alertRule);
                 }
                 else
                 {
-                    var cooldown = TimeSpan.FromMinutes(Math.Max(0, settings.CooldownMinutes));
-                    if (st is not null && st.LastSeverity != EventSeverity.Recovered && now - st.LastRaisedAt < cooldown &&
+                    var repeat = RepeatInterval(settings, alertRule);
+                    var record = repeat < RecordInterval ? repeat : RecordInterval;
+                    if (st is not null && st.LastSeverity != EventSeverity.Recovered && now - st.LastRaisedAt < record &&
                         Rank(severity) <= Rank(st.LastSeverity))
                     {
-                        logger.LogDebug("Suppressed event {Key} (cooldown {Minutes} min): {Message}", key, settings.CooldownMinutes, message);
+                        logger.LogDebug("Suppressed event {Key} (recorded less than {Minutes} min ago): {Message}", key, record.TotalMinutes, message);
                         return;
                     }
                     st ??= keys[key] = new KeyState();
@@ -92,17 +103,21 @@ internal sealed class EventSink(
                     st.LastSeverity = severity;
                     st.Active = severity is EventSeverity.Warning or EventSeverity.Error;
                     st.AlertRule = alertRule ?? st.AlertRule;
-                    shouldNotify = IsRuleEnabled(settings, alertRule);
+                    // 1% early is on time: checks run at intervals of their own, and a "daily" reminder must not slip to the next one.
+                    if (canNotify && IsRuleEnabled(settings, alertRule) &&
+                        (st.NotifiedAt is not { } last || now - last >= repeat * 0.99 || Rank(severity) > Rank(st.NotifiedSeverity)))
+                    {
+                        shouldNotify = true;
+                        st.NotifiedAt = now;
+                        st.NotifiedSeverity = severity;
+                    }
                 }
             }
         }
         else if (severity != EventSeverity.Recovered)
         {
-            shouldNotify = IsRuleEnabled(settings, alertRule);
+            shouldNotify = canNotify && IsRuleEnabled(settings, alertRule);
         }
-
-        if (category == NotificationCategory) shouldNotify = false; // never notify about notification failures
-        if (shouldNotify && notifier is Notifier && !Notifier.HasEnabledChannel(settings)) shouldNotify = false;
 
         var entry = new EventEntry
         {
@@ -158,19 +173,26 @@ internal sealed class EventSink(
             errors = [ex.Message];
         }
 
-        if (errors.Count == 0)
+        var s = LoadSettings();
+        var channels = (s.SmtpEnabled ? 1 : 0) + (s.WebhookEnabled && !string.IsNullOrWhiteSpace(s.WebhookUrl) ? 1 : 0);
+        if (errors.Count == 0 || errors.Count < channels)
         {
             try
             {
-                entry.Notified = true;
+                entry.Notified = errors.Count == 0;
+                entry.PartlyNotified = !entry.Notified;
                 store.Col<EventEntry>().Update(entry);
             }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Could not mark event {Id} as notified", entry.Id);
             }
-            return;
+            if (errors.Count == 0) return;
         }
+        else if (entry.Key is not null)
+            // Nobody was told: do not wait a whole repeat time, send again when the problem is next recorded.
+            lock (_lock)
+                if (EnsureKeys().TryGetValue(entry.Key, out var st) && st.NotifiedAt == entry.CreatedAt) st.NotifiedAt = null;
 
         logger.LogWarning("Notification for event {Id} failed: {Errors}", entry.Id, string.Join("; ", errors));
         // Recorded without an alert rule so it can never trigger another notification.
@@ -212,6 +234,8 @@ internal sealed class EventSink(
                 st.LastRaisedAt = e.CreatedAt;
                 st.LastSeverity = e.Severity;
                 st.Active = e.Severity is EventSeverity.Warning or EventSeverity.Error;
+                if (e.Severity == EventSeverity.Recovered) st.NotifiedAt = null;
+                else if (e.Notified || e.PartlyNotified) (st.NotifiedAt, st.NotifiedSeverity) = (e.CreatedAt, e.Severity);
             }
         }
         catch (Exception ex)
@@ -237,6 +261,18 @@ internal sealed class EventSink(
         EventSeverity.Warning => 2,
         EventSeverity.Info => 1,
         _ => 0,
+    };
+
+    /// <summary>
+    /// How often a lasting problem is sent again. Only these rules have a problem the monitor keeps finding; the events of
+    /// the others are sent once, or each stand for a new attempt that failed.
+    /// </summary>
+    internal static TimeSpan RepeatInterval(NotificationSettings s, string? alertRule) => alertRule?.ToLowerInvariant() switch
+    {
+        "caddydown" => TimeSpan.FromMinutes(Math.Max(0, s.RepeatCaddyDownMinutes)),
+        "upstreamunhealthy" => TimeSpan.FromMinutes(Math.Max(0, s.RepeatUpstreamUnhealthyMinutes)),
+        "certificateexpiry" => TimeSpan.FromMinutes(Math.Max(0, s.RepeatCertificateExpiryMinutes)),
+        _ => RecordInterval,
     };
 
     /// <summary>

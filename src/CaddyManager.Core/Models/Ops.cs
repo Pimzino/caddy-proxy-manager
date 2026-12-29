@@ -50,9 +50,13 @@ public sealed class EventEntry : Entity
     public string Category { get; set; } = "";
     public string Message { get; set; } = "";
     public string? Details { get; set; }
-    /// <summary>Dedup key for cooldown/recovery tracking, e.g. "caddy-down" or "cert-expiry:{id}".</summary>
+    /// <summary>Identifies the problem for repeat/recovery tracking, e.g. "caddy-down" or "cert-expiry:{id}".</summary>
     public string? Key { get; set; }
+    /// <summary>Delivered through every enabled channel.</summary>
     public bool Notified { get; set; }
+    /// <summary>Delivered through some channels only: not "Sent", but somebody was told, so the repeat time counts from here.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool PartlyNotified { get; set; }
 }
 
 public sealed class ConfigRevision : Entity
