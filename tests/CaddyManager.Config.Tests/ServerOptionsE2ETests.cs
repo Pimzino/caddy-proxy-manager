@@ -78,7 +78,7 @@ public sealed class ServerOptionsE2ETests
         Assert.Equal(403, (await c.HttpAsync("list.local", "/", ("X-Forwarded-For", "198.51.100.4"))).Status);
     }
 
-    public static IEnumerable<object[]> Rounds() => Enumerable.Range(0, 12).Select(i => new object[] { i });
+    public static IEnumerable<object[]> Rounds() => Enumerable.Range(0, 30).Select(i => new object[] { i });
 
     [Theory, MemberData(nameof(Rounds))]
     public async Task Diag_early_close(int round)
@@ -91,6 +91,7 @@ public sealed class ServerOptionsE2ETests
         var lines = new List<string>();
         for (var n = 0; n < 5; n++)
         {
+            var whole = Stopwatch.StartNew(); // before the connection: Caddy's second cannot start earlier
             using var tcp = new TcpClient();
             await tcp.ConnectAsync(IPAddress.Loopback, c.HttpPort);
             var stream = tcp.GetStream();
@@ -99,9 +100,10 @@ public sealed class ServerOptionsE2ETests
             var got = ""; var end = "eof"; var buffer = new byte[8192];
             try { int k; while ((k = await stream.ReadAsync(buffer)) > 0) got += Encoding.ASCII.GetString(buffer, 0, k); }
             catch (Exception ex) { end = ex.GetBaseException().ToString().Split('\n')[0]; }
-            lines.Add($"round {round} try {n}: {watch.Elapsed.TotalSeconds:0.000}s {end} got={got.Replace("\r\n", "|")} port={c.HttpPort}");
+            lines.Add($"round {round} try {n}: {whole.Elapsed.TotalSeconds:0.000}s old stopwatch={watch.Elapsed.TotalSeconds:0.000}s {end} got={got.Replace("\r\n", "|")} port={c.HttpPort}");
         }
-        Assert.True(lines.All(l => double.Parse(l.Split(": ")[1].Split('s')[0], System.Globalization.CultureInfo.InvariantCulture) is > 0.5 and < 4), string.Join("\n", lines) + "\n" + c.ProcessLog());
+        Console.WriteLine("DIAG " + string.Join("\nDIAG ", lines));
+        Assert.True(lines.All(l => double.Parse(l.Split(": ")[1].Split('s')[0], System.Globalization.CultureInfo.InvariantCulture) is >= 0.99 and < 4), string.Join("\n", lines) + "\n" + c.ProcessLog());
     }
 
     /// <summary>
