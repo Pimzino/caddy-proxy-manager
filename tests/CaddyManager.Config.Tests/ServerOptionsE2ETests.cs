@@ -58,7 +58,9 @@ public sealed class ServerOptionsE2ETests
 
         c.UpdateSettings(s => s.Server = new ServerOptions { ProxyProtocolSources = ["127.0.0.1"], ProxyProtocolTimeoutSeconds = 3 });
         await c.ApplyAsync();
-        await c.HttpsUntilAsync("tls.local", r => r.Handshake, TimeSpan.FromSeconds(20)); // (4)
+        // Caddy issues the certificate in the background, and a slow Windows runner has needed more than 20 s.
+        var ready = await c.HttpsUntilAsync("tls.local", r => r.Handshake, TimeSpan.FromSeconds(60)); // (4)
+        Assert.True(ready.Handshake, $"tls.local has no certificate: {ready.Error}\n{c.ProcessLog()}");
         Assert.Contains("X-Forwarded-For: 203.0.113.7\n", await RawAsync(c, header, "web.local")); // (1)
         Assert.Contains("X-Forwarded-For: 203.0.113.7\n", await RawAsync(c, header, "tls.local", tls: true));
         Assert.Contains("X-Forwarded-For: 127.0.0.1\n", await RawAsync(c, "", "web.local")); // (4)
