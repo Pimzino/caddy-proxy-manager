@@ -7,6 +7,7 @@ import type { AccessLogLevel, ClientCertificateOptions, HeaderOp, HostKind, Host
 import { useAuth } from '@/auth';
 import { useFeedback } from '@/components/feedback';
 import { countSet, OptionFields, OptionGroup } from '@/components/OptionFields';
+import { ServerPathInput } from '@/components/ServerPathInput';
 import {
   Badge,
   Button,
@@ -514,12 +515,7 @@ function DetailsTab({
               </>
             }
           >
-            <Input
-              mono
-              placeholder="D:\Sites\intranet"
-              value={form.rootPath ?? ''}
-              onChange={(e) => set('rootPath', e.target.value)}
-            />
+            <ServerPathInput website pick="folder" placeholder="D:\Sites\intranet" value={form.rootPath} onValueChange={(v) => set('rootPath', v)} />
           </Field>
           <SwitchField
             label="Directory browsing"

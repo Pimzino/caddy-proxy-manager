@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { ErrorPage, QueryChange, SiteHostFields, UrlReplacement, UrlRule } from '@/api/types';
 import { useAuth } from '@/auth';
 import { countSet, OptionFields, OptionGroup, type OptionField } from '@/components/OptionFields';
+import { ServerPathInput } from '@/components/ServerPathInput';
 import { Button, Field, Input, NumberInput, Select, SwitchField, Textarea } from '@/components/ui';
 import type { FieldErrors } from '@/lib/validation';
 import {
@@ -318,7 +319,7 @@ export function ErrorPagesEditor({ pages, onChange, errors, disabled }: { pages:
             )}
             {p.kind === 'file' && (
               <Field label="File" error={err('filePath')} hint="Only this file is sent. Embed images and styles, or load them from an address that works.">
-                <Input mono placeholder="D:\Sites\errors\404.html" value={p.filePath ?? ''} onChange={(e) => update(i, { filePath: e.target.value })} disabled={disabled} />
+                <ServerPathInput website pick="file" placeholder="D:\Sites\errors\404.html" value={p.filePath} onValueChange={(v) => update(i, { filePath: v })} disabled={disabled} />
               </Field>
             )}
             {p.kind === 'redirect' ? (

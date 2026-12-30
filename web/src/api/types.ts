@@ -803,6 +803,25 @@ export interface BinarySettings {
   managerReleaseRepo?: string | null;
 }
 
+/** POST /api/files/browse: names of folders and files on the server. */
+export interface BrowseInput {
+  /** '' = the drives. */
+  path: string;
+  website: boolean;
+  /** null = folders only, [] = every file. */
+  extensions: string[] | null;
+  /** List the nearest existing parent when the path does not exist. */
+  nearest: boolean;
+}
+export interface BrowseResult {
+  path: string;
+  parent?: string | null;
+  /** Why this folder cannot be chosen. */
+  problem?: string | null;
+  entries: { name: string; path: string; folder: boolean }[];
+  truncated: boolean;
+}
+
 export interface NotificationSettings {
   smtpEnabled: boolean;
   smtpHost: string;

@@ -637,6 +637,102 @@ async function requestLimitsScenario() {
 }
 
 /**
+ * Browse buttons of path fields. Ways this can fail: (1) a choice does not reach the field or the API; (2) a file field
+ * offers other files, or a folder that may not be served can be chosen; (3) choosing something submits or closes the form
+ * behind the picker; (4) an error leaves the picker stuck; (5) a path field has no Browse button; (6) an operator gets one
+ * where the server refuses.
+ */
+async function filePickerScenario() {
+  const S = 'file-picker';
+  const names = `[...__e2e.dialog().querySelectorAll('li button')].map((b) => b.textContent)`;
+  const helpers = (page: Page) => ({
+    openAt: async (label: string) => {
+      await page.eval(`__e2e.control(${js(label)}).parentElement.querySelector('button[aria-haspopup="dialog"]').click()`);
+      await page.waitFor('the picker', `__e2e.dialog().textContent.includes('on the server') && !!__e2e.dialog().querySelector('[aria-busy="false"]')`);
+    },
+    into: async (name: string, then: string) => {
+      await page.eval(`__e2e.click('li button', ${js(name)}, __e2e.dialog())`);
+      await page.waitFor(`the folder ${then}`, `__e2e.dialog().querySelector('[aria-label="Folder"]').value === ${js(then)} && ${names}.length > 0`);
+    },
+    type: async (path: string) => {
+      await page.eval(`__e2e.set(__e2e.dialog().querySelector('[aria-label="Folder"]'), ${js(path)})`);
+      await page.eval(`__e2e.click('button', 'Go', __e2e.dialog())`);
+    },
+    use: `[...__e2e.dialog().querySelectorAll('button')].find((b) => b.textContent === 'Use this folder')`,
+    value: (label: string) => page.eval(`__e2e.control(${js(label)}).value`),
+  });
+  await scenario(S, {}, async ({ mock, page }) => {
+    const h = helpers(page);
+    await page.goto(`${mock.base}/hosts/static`, `__e2e.has('downloads.corp.example.com')`, 'the static sites');
+    await page.eval(`__e2e.click('button', 'Add static site')`);
+    await page.waitFor('the editor', `!!__e2e.dialog()`);
+    await page.eval(`__e2e.set(__e2e.dialog().querySelector('input'), 'picked.example.com')`);
+    await h.openAt('Root folder');
+    await check(S, ['FILES-1'], 'an empty field starts at the drives, which cannot be chosen', async () =>
+      eq(await page.eval(`[${names}, ${h.use}.disabled]`), [['C:\\', 'D:\\ (Data)'], true], 'picker'));
+    await h.into('C:', 'C:\\');
+    await check(S, ['FILES-2'], 'a website is not offered protected folders', async () => eq(await page.eval(names), ['ProgramData', 'Users'], 'folders'));
+    await h.type('D:\\Nowhere');
+    await page.waitFor('the error', `__e2e.has('was not found on this server')`);
+    await page.eval(`__e2e.click('[aria-label="Up one level"]', undefined, __e2e.dialog())`);
+    await page.waitFor('the drives', `${names}.length === 2`);
+    await h.into('D:', 'D:\\');
+    await h.into('Sites', 'D:\\Sites');
+    await h.into('intranet', 'D:\\Sites\\intranet');
+    await page.eval(`${h.use}.click()`);
+    await check(S, ['FILES-3'], 'after a wrong path the picker goes on; the chosen folder is in the field and the editor is still open', async () =>
+      eq([await h.value('Root folder'), await page.eval(`document.querySelectorAll('[aria-modal="true"]').length`)], ['D:\\Sites\\intranet', 1], 'field and dialogs'));
+    await h.openAt('Root folder');
+    await check(S, ['FILES-4'], 'a filled field opens where it points', async () => eq(await page.eval(`__e2e.dialog().querySelector('[aria-label="Folder"]').value`), 'D:\\Sites\\intranet', 'folder'));
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await check(S, ['FILES-5'], 'Escape closes only the picker', async () => eq(await page.eval(`document.querySelectorAll('[aria-modal="true"]').length`), 1, 'dialogs'));
+
+    await page.goto(`${mock.base}/certificates`, `__e2e.has('Legacy intranet (Sectigo)')`, 'the certificates');
+    await page.eval(`__e2e.click('button', 'Add certificate')`);
+    await page.waitFor('the dialog', `!!__e2e.dialog()`);
+    await page.eval(`__e2e.click('[role="tab"]', 'File path', __e2e.dialog())`);
+    await h.openAt('Certificate path');
+    await h.type('C:\\ProgramData\\pki');
+    await page.waitFor('the files', `${names}.length > 0`);
+    await check(S, ['FILES-6'], 'a file field lists only the files it accepts', async () => eq(await page.eval(names), ['intermediate.crt', 'root.pem'], 'files'));
+    await h.type('\\\\fileserver\\pki\\web01');
+    await page.waitFor('the share', `${names}.includes('fullchain.pem')`);
+    await page.eval(`__e2e.click('li button', 'fullchain.pem', __e2e.dialog())`);
+    await check(S, ['FILES-7'], 'an admin can choose a file on a share', async () => eq(await h.value('Certificate path'), '\\\\fileserver\\pki\\web01\\fullchain.pem', 'field'));
+
+    await page.goto(`${mock.base}/settings?tab=backup`, `__e2e.has('Backups to keep')`, 'the backup settings');
+    await h.openAt('Folder');
+    await h.type('D:\\Backups');
+    await page.waitFor('the folder', `!!${h.use} && !${h.use}.disabled && __e2e.dialog().querySelector('[aria-label="Folder"]').value === 'D:\\\\Backups'`);
+    await page.eval(`${h.use}.click()`);
+    await page.eval(`__e2e.click('button', 'Save')`);
+    await check(S, ['FILES-8'], 'the chosen backup folder is saved', async () => {
+      await until('the saved folder', async () => (await mock.api<{ directory?: string }>('GET', '/api/settings/backup')).directory === 'D:\\Backups', 10_000);
+    });
+    await page.goto(`${mock.base}/settings?tab=caddy`, `__e2e.has('Certificate store path')`, 'the Caddy settings');
+    await h.openAt('Certificate store path');
+    await page.goto(`${mock.base}/settings?tab=ui`, `__e2e.has('About this installation')`, 'the UI settings');
+    await page.eval(`(() => { const s = __e2e.all('[role="switch"]').find((x) => x.getAttribute('aria-checked') === 'false'); s.click(); return true; })()`);
+    await page.waitFor('the PFX field', `__e2e.has('PFX certificate path')`);
+    await h.openAt('PFX certificate path');
+    await check(S, ['FILES-9'], 'the certificate store and the console certificate can be browsed too', () => undefined);
+  });
+  await scenario(S, { MOCK_ROLE: 'operator' }, async ({ mock, page }) => {
+    const h = helpers(page);
+    await page.goto(`${mock.base}/hosts/static`, `__e2e.has('downloads.corp.example.com')`, 'the static sites');
+    await page.eval(`__e2e.one('tr', 'downloads.corp.example.com').click()`);
+    await page.waitFor('the editor', `!!__e2e.dialog()`);
+    await h.openAt('Root folder');
+    await h.type('\\\\fileserver\\pki');
+    await check(S, ['FILES-10'], 'an operator can browse for a website, but not a share', async () => {
+      await page.waitFor('the refusal', `__e2e.has('Only administrators can browse a network share')`);
+    });
+    await page.goto(`${mock.base}/settings?tab=caddy`, `__e2e.has('Certificate store path')`, 'the Caddy settings');
+    await check(S, ['FILES-11'], 'settings an operator can only read have no Browse button', async () => eq(await page.eval(`__e2e.all('button').filter((b) => b.textContent.trim() === 'Browse').length`), 0, 'buttons'));
+  });
+}
+
+/**
  * Sign-in services and client certificates. Ways this can fail: (1) choosing a product does not fill in what it needs, or
  * loses the address; (2) a list with only a service cannot be saved, or its options do not reach the API; (3) a server error
  * of a collapsed field is hidden; (4) an untouched host stores client certificates; (5) required certificates without a CA
@@ -1855,6 +1951,7 @@ try {
   await logLevelsScenario();
   await browseTimeFormatScenario();
   await websiteOptionsScenario();
+  await filePickerScenario();
   await dnsOnlyScenarios();
   await serversScenario();
   await brandingScenario();

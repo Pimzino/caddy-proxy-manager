@@ -5,6 +5,7 @@ import { useCreateCertificate, useReplaceCertificate, useWindowsStoreCertificate
 import type { ApplyResult, CertificateInfo, WindowsStoreCertificate } from '@/api/types';
 import { useAuth } from '@/auth';
 import { useFeedback } from '@/components/feedback';
+import { ServerPathInput } from '@/components/ServerPathInput';
 import {
   Badge,
   Button,
@@ -316,10 +317,10 @@ function Inner({ onClose, replace }: { onClose: () => void; replace?: Certificat
             configured certificate store.
           </Callout>
           <Field label="Certificate path" required error={errors.certPath}>
-            <Input mono placeholder="\\fileserver\pki\web01\fullchain.pem" value={form.certPath} onChange={(e) => set('certPath', e.target.value)} />
+            <ServerPathInput pick="file" extensions={['.pem', '.crt', '.cer']} placeholder="\\fileserver\pki\web01\fullchain.pem" value={form.certPath} onValueChange={(v) => set('certPath', v)} />
           </Field>
           <Field label="Private key path" required error={errors.keyPath}>
-            <Input mono placeholder="\\fileserver\pki\web01\privkey.pem" value={form.keyPath} onChange={(e) => set('keyPath', e.target.value)} />
+            <ServerPathInput pick="file" extensions={['.key', '.pem']} placeholder="\\fileserver\pki\web01\privkey.pem" value={form.keyPath} onValueChange={(v) => set('keyPath', v)} />
           </Field>
         </TabPanel>
         <TabPanel idBase={idBase} value="pfxPath" active={method === 'pfxPath'} className="flex flex-col gap-4">
@@ -329,7 +330,7 @@ function Inner({ onClose, replace }: { onClose: () => void; replace?: Certificat
             unattended.
           </Callout>
           <Field label="PFX path" required error={errors.pfxPath} hint="Local path or UNC share readable by this computer’s account. .pfx or .p12 only.">
-            <Input mono placeholder="C:\ProgramData\win-acme\certificates\app.example.com.pfx" value={form.pfxPath} onChange={(e) => set('pfxPath', e.target.value)} />
+            <ServerPathInput pick="file" extensions={['.pfx', '.p12']} placeholder="C:\ProgramData\win-acme\certificates\app.example.com.pfx" value={form.pfxPath} onValueChange={(v) => set('pfxPath', v)} />
           </Field>
           <Field label="PFX password" error={errors.pfxPassword} hint="Leave empty when the file has no password.">
             <Input type="password" autoComplete="new-password" value={form.pfxPathPassword} onChange={(e) => set('pfxPathPassword', e.target.value)} />

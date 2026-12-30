@@ -53,7 +53,7 @@ export const BROWSE_FIELDS: OptionField[] = [
   { key: 'browseLimit', label: 'Most entries in a listing', kind: 'number', min: 1, max: 1000000, placeholder: '10000' },
   { key: 'browseDescending', label: 'Largest, newest or last first', kind: 'switch' },
   { key: 'browseRevealSymlinks', label: 'Show where links point to', kind: 'switch' },
-  { key: 'browseTemplatePath', label: 'Listing page of your own', kind: 'text', wide: true, placeholder: 'D:\\Sites\\templates\\listing.html', hint: 'A Go HTML template used instead of Caddy’s listing.' },
+  { key: 'browseTemplatePath', label: 'Listing page of your own', kind: 'websiteFile', wide: true, placeholder: 'D:\\Sites\\templates\\listing.html', hint: 'A Go HTML template used instead of Caddy’s listing.' },
 ];
 
 export const TEMPLATE_FIELDS: OptionField[] = [

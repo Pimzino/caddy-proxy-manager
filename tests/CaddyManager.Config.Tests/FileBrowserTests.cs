@@ -1,0 +1,174 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using CaddyManager.Config.Endpoints;
+
+namespace CaddyManager.Config.Tests;
+
+/// <summary>POST /api/files/browse: what the Browse buttons may show, and to whom.</summary>
+public sealed class FileBrowserTests
+{
+    private static async Task<(HttpStatusCode Status, JsonObject Body)> Browse(ApiHost api, string role, string? path, bool website = false, string[]? extensions = null, bool nearest = false)
+    {
+        var r = await api.SendAsync(HttpMethod.Post, "/api/files/browse", new { path, website, extensions, nearest }, role);
+        var text = await r.Content.ReadAsStringAsync();
+        return (r.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
+    }
+
+    private static string[] Names(JsonObject b) => b["entries"]!.AsArray().Select(e => e!["name"]!.GetValue<string>()).ToArray();
+    private static string Detail(JsonObject b) => b["detail"]!.GetValue<string>();
+
+    private static string Site(ApiHost api)
+    {
+        var root = api.Env.WebRoot("browse");
+        Directory.CreateDirectory(Path.Combine(root, "zeta"));
+        Directory.CreateDirectory(Path.Combine(root, "Alpha"));
+        foreach (var f in new[] { "b.PEM", "a.key", "index.html" }) File.WriteAllText(Path.Combine(root, f), "secret content");
+        return root;
+    }
+
+    [Fact]
+    public async Task Lists_folders_first_and_only_the_files_asked_for()
+    {
+        await using var api = ApiHost.Start();
+        var root = Site(api);
+
+        var (status, folders) = await Browse(api, "admin", root);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(["Alpha", "zeta"], Names(folders));
+        Assert.Equal(root, folders["path"]!.GetValue<string>());
+        Assert.Equal(Path.GetDirectoryName(root), folders["parent"]!.GetValue<string>());
+        Assert.Null(folders["problem"]);
+        Assert.Equal(Path.Combine(root, "Alpha"), folders["entries"]![0]!["path"]!.GetValue<string>());
+
+        Assert.Equal(["Alpha", "zeta", "a.key", "b.PEM"], Names((await Browse(api, "admin", root, extensions: [".pem", ".key"])).Body));
+        var all = (await Browse(api, "admin", root, extensions: [])).Body;
+        Assert.Equal(["Alpha", "zeta", "a.key", "b.PEM", "index.html"], Names(all));
+        Assert.DoesNotContain("secret content", all.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Opens_on_the_folder_of_a_file_and_on_the_nearest_folder_that_exists()
+    {
+        await using var api = ApiHost.Start();
+        var root = Site(api);
+        Assert.Equal(root, (await Browse(api, "admin", Path.Combine(root, "a.key"), extensions: [])).Body["path"]!.GetValue<string>());
+        var gone = Path.Combine(root, "gone", "deeper");
+        Assert.Equal(root, (await Browse(api, "admin", gone, nearest: true)).Body["path"]!.GetValue<string>());
+        var (status, body) = await Browse(api, "admin", gone);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Contains("was not found", Detail(body));
+    }
+
+    [Fact]
+    public async Task No_path_lists_the_drives()
+    {
+        await using var api = ApiHost.Start();
+        var (status, body) = await Browse(api, "operator", null, website: true);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(body["entries"]!.AsArray(), e => e!["path"]!.GetValue<string>() == Path.GetPathRoot(api.Env.Dir));
+        Assert.NotNull(body["problem"]); // a drive list is not a choice
+        Assert.Null(body["parent"]);
+    }
+
+    [Fact]
+    public async Task Viewers_get_nothing_and_operators_only_website_folders()
+    {
+        await using var api = ApiHost.Start();
+        var root = Site(api);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Browse(api, "viewer", root, website: true)).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Browse(api, "operator", root)).Status);
+        Assert.Equal(["Alpha", "zeta", "index.html"], Names((await Browse(api, "operator", root, website: true, extensions: [".html"])).Body));
+
+        var (status, body) = await Browse(api, "operator", @"\\fileserver\web", website: true);
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Contains("network share", Detail(body));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Browse(api, "operator", "//fileserver/web", website: true)).Status);
+    }
+
+    [Theory]
+    [InlineData("operator")]
+    [InlineData("admin")]
+    public async Task Protected_folders_are_neither_shown_nor_opened_for_a_website(string role)
+    {
+        await using var api = ApiHost.Start();
+        var data = api.Env.Paths.DataDir;
+        var secret = Path.Combine(data, "present.html");
+        File.WriteAllText(secret, "x");
+
+        // The folder above can be passed through, but not chosen, and does not show the data folder or its own files.
+        var above = (await Browse(api, role, Path.GetDirectoryName(data), website: true, extensions: [])).Body;
+        Assert.Contains("a parent of", above["problem"]!.GetValue<string>());
+        Assert.DoesNotContain(Path.GetFileName(data), Names(above));
+        Assert.All(above["entries"]!.AsArray(), e => Assert.True(e!["folder"]!.GetValue<bool>()));
+
+        // Inside: refused in the same words whether or not the file exists.
+        var (status, existing) = await Browse(api, role, secret, website: true, extensions: []);
+        var (_, missing) = await Browse(api, role, Path.Combine(data, "missing.html"), website: true, extensions: [], nearest: true);
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(Detail(existing).Replace("present", "X"), Detail(missing).Replace("missing", "X"));
+    }
+
+    [Fact]
+    public async Task Administrators_can_open_the_data_folder_for_other_fields()
+    {
+        await using var api = ApiHost.Start();
+        var (status, body) = await Browse(api, "admin", api.Env.Paths.DataDir);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Null(body["problem"]);
+        Assert.NotEmpty(Names(body));
+    }
+
+    [Fact]
+    public async Task A_link_into_a_protected_folder_is_not_offered()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating symlinks needs a privilege on Windows
+        await using var api = ApiHost.Start();
+        var root = Site(api);
+        Directory.CreateSymbolicLink(Path.Combine(root, "link"), api.Env.Paths.DataDir);
+        Directory.CreateSymbolicLink(Path.Combine(root, "fine"), Path.Combine(root, "zeta"));
+        Assert.Equal(["Alpha", "fine", "zeta"], Names((await Browse(api, "operator", root, website: true)).Body));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Browse(api, "operator", Path.Combine(root, "link"), website: true)).Status);
+    }
+
+    [Theory]
+    [InlineData("relative/path")]
+    [InlineData(@"\\?\C:\Windows")]
+    [InlineData(@"\\fileserver")]
+    [InlineData(@"C:\www\..\Windows")]
+    public async Task Malformed_paths_are_refused(string path)
+    {
+        await using var api = ApiHost.Start();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Browse(api, "admin", path)).Status);
+    }
+
+    [Fact]
+    public async Task A_huge_folder_is_cut_off_and_says_so()
+    {
+        await using var api = ApiHost.Start();
+        var root = api.Env.WebRoot("huge");
+        for (var i = 0; i <= FileBrowserEndpoints.MaxEntries; i++) File.WriteAllText(Path.Combine(root, $"{i}.txt"), "");
+        var body = (await Browse(api, "admin", root, extensions: [])).Body;
+        Assert.True(body["truncated"]!.GetValue<bool>());
+        Assert.Equal(FileBrowserEndpoints.MaxEntries, Names(body).Length);
+    }
+
+    [Fact]
+    public async Task Windows_drives_and_system_folders()
+    {
+        if (!OperatingSystem.IsWindows()) return; // needs a real Windows drive
+        await using var api = ApiHost.Start();
+        var website = (await Browse(api, "operator", "C:", website: true)).Body;
+        Assert.Equal(@"C:\", website["path"]!.GetValue<string>());
+        Assert.Equal("", website["parent"]!.GetValue<string>());
+        Assert.Contains("drive root", website["problem"]!.GetValue<string>());
+        Assert.Contains("Users", Names(website));
+        foreach (var hidden in new[] { "Windows", "Program Files", "Program Files (x86)", "$Recycle.Bin", "System Volume Information" })
+            Assert.DoesNotContain(hidden, Names(website));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Browse(api, "operator", @"C:\Windows\System32", website: true)).Status);
+
+        var admin = Names((await Browse(api, "admin", @"C:\")).Body);
+        Assert.Contains("Windows", admin);
+        Assert.Contains("ProgramData", admin); // hidden, but where most certificates are
+        Assert.DoesNotContain("$Recycle.Bin", admin);
+    }
+}

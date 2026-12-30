@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { ServerPathInput } from '@/components/ServerPathInput';
 import { Badge, ChipInput, Field, Input, NumberInput, Select, SwitchField, Textarea } from '@/components/ui';
 import type { FieldErrors } from '@/lib/validation';
 
@@ -10,6 +11,8 @@ import type { FieldErrors } from '@/lib/validation';
 export type OptionField = { key: string; label: string; hint?: ReactNode; wide?: boolean } & (
   | { kind: 'number'; min: number; max: number; placeholder?: string }
   | { kind: 'text'; placeholder?: string; mono?: boolean }
+  /** Path of a file on the server that visitors get to see. */
+  | { kind: 'websiteFile'; placeholder?: string }
   | { kind: 'switch' }
   /** unset / on / off */
   | { kind: 'tristate'; unset: string }
@@ -130,6 +133,8 @@ function OptionInput({ field: f, value, onChange, error, disabled }: { field: Op
         <NumberInput min={f.min} max={f.max} placeholder={f.placeholder} value={value as number | null} onValueChange={(v) => onChange(Number.isNaN(v) ? null : v)} disabled={disabled} />
       ) : f.kind === 'text' ? (
         <Input mono={f.mono !== false} spellCheck={false} placeholder={f.placeholder} value={(value as string | null) ?? ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled} />
+      ) : f.kind === 'websiteFile' ? (
+        <ServerPathInput website pick="file" placeholder={f.placeholder} value={value as string | null} onValueChange={(v) => onChange(v || null)} disabled={disabled} />
       ) : f.kind === 'select' ? (
         <Select value={(value as string | null) ?? ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled}>
           <option value="">{f.unset}</option>

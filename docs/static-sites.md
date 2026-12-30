@@ -23,7 +23,7 @@ The search box also matches the root folder.
 
 | Field | Default | Description |
 |---|---|---|
-| Root folder | empty | Required. An absolute local path or UNC share that holds the site's files. |
+| Root folder | empty | Required. An absolute local path or UNC share that holds the site's files. Select **Browse** to [choose it on the server](management-ui.md#choose-a-file-or-folder-on-the-server). |
 | Directory browsing | off | Lists the folder contents when a folder has no index file. |
 | Time format of plain-text listings | empty | Shown with **Directory browsing** on. How plain-text listings write the time a file was changed. Empty uses Caddy's format, such as `November 5, 2026 at 09:30:12`. See [Plain-text listings](#plain-text-listings). |
 | Single-page application fallback | off | Serves `/index.html` for paths that do not exist, so client-side routes work. |

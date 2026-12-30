@@ -55,6 +55,22 @@ public static partial class PathGuard
         return null;
     }
 
+    /// <summary>
+    /// For a folder <see cref="CheckStaticRoot"/> refuses: true when it may still be opened to reach one that can be served
+    /// (a drive root, or a folder that merely contains a protected one). Protected folders themselves stay closed.
+    /// </summary>
+    public static bool MayLeadToStaticRoot(string folder, AppPaths paths, string certificateStore, bool isAdmin, string? sharedStorage = null)
+    {
+        if (!TryCanonical(folder, out var canon, out _)) return false;
+        if (canon.Style == Style.Unc && (!isAdmin || canon.UncShare?.EndsWith('$') == true)) return false;
+        return ProtectedFolders(paths, certificateStore, sharedStorage).All(p => Relation(folder, p.Dir) is null or "a parent of");
+    }
+
+    /// <summary>Why a path cannot be used at all (relative, '..', device path, short name, ...); null when its form is fine.</summary>
+    public static string? FormProblem(string path) => TryCanonical(path, out _, out var error) ? null : error;
+
+    public static bool IsUnc(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal);
+
     private static IEnumerable<(string Dir, string Label)> ProtectedFolders(AppPaths paths, string certificateStore, string? sharedStorage = null)
     {
         yield return (paths.DataDir, "the Caddy Proxy Manager data folder");

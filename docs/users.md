@@ -26,6 +26,7 @@ Accounts come from two sources:
 | Proxy hosts, redirects, static sites, custom responses | View | Add, edit, enable, disable, duplicate, delete | Same as operator |
 | Advanced routes (raw Caddy JSON) on a host | View, secrets masked | View, secrets masked | View and edit |
 | Static site root on a network share (UNC path) | – | Keep an existing one unchanged | Set and change |
+| **Browse** for a path on the server | – | Local folders and files a website may use | Everywhere, including network shares |
 | Proxy host that forwards to this console | – | – | Allowed (to publish the console through Caddy) |
 | Streams | View | Add, edit, delete | Same as operator |
 | Access lists | View | Add, edit, delete | Same as operator |

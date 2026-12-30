@@ -20,6 +20,7 @@ import { useAuth } from '@/auth';
 import { useFeedback } from '@/components/feedback';
 import { useOpenManagerUpdate } from '@/components/ManagerUpdateDialog';
 import { SecretInput, secretPayload } from '@/components/SecretInput';
+import { ServerPathInput } from '@/components/ServerPathInput';
 import {
   Badge,
   Button,
@@ -320,7 +321,7 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
                 error={errors.customAcmeRootPath}
                 hint={`PEM file used to trust the custom CA’s HTTPS endpoint, if it is not publicly trusted.${managed ? ' Belongs to this server.' : ''}`}
               >
-                <Input mono placeholder="C:\ProgramData\pki\root.pem" value={form.customAcmeRootPath ?? ''} onChange={(e) => set('customAcmeRootPath', e.target.value)} />
+                <ServerPathInput pick="file" extensions={['.pem', '.crt', '.cer']} placeholder="C:\ProgramData\pki\root.pem" value={form.customAcmeRootPath} onValueChange={(v) => set('customAcmeRootPath', v)} />
               </Field>
             )}
             <Replicated locked={managed}>
@@ -579,7 +580,7 @@ function CaddySettingsForm({ settings }: { settings: CaddySettings }) {
               error={errors.certificateStorePath}
               hint="Where uploaded certificates are written. Leave empty for the default under ProgramData. A UNC share must be readable by this computer’s account."
             >
-              <Input mono placeholder="C:\ProgramData\CaddyProxyManager\certificates" value={form.certificateStorePath ?? ''} onChange={(e) => set('certificateStorePath', e.target.value)} />
+              <ServerPathInput pick="folder" placeholder="C:\ProgramData\CaddyProxyManager\certificates" value={form.certificateStorePath} onValueChange={(v) => set('certificateStorePath', v)} />
             </Field>
             <Replicated locked={managed}>
               <Field
@@ -971,7 +972,7 @@ function UiForm({ settings, onRestartRequired }: { settings: UiSettings; onResta
                   <NumberInput min={1} max={65535} value={form.httpsPort} onValueChange={(v) => set('httpsPort', v)} />
                 </Field>
                 <Field label="PFX certificate path" hint="Optional. Local path readable by LocalSystem.">
-                  <Input mono placeholder="C:\ProgramData\CaddyProxyManager\ui.pfx" value={form.httpsPfxPath ?? ''} onChange={(e) => set('httpsPfxPath', e.target.value)} />
+                  <ServerPathInput pick="file" extensions={['.pfx', '.p12']} placeholder="C:\ProgramData\CaddyProxyManager\ui.pfx" value={form.httpsPfxPath} onValueChange={(v) => set('httpsPfxPath', v)} />
                 </Field>
                 <Field label="PFX password">
                   <SecretInput has={settings.hasHttpsPfxPassword} value={form.httpsPfxPassword} onChange={(v) => set('httpsPfxPassword', v)} />
