@@ -160,6 +160,102 @@ public sealed class FileBrowserTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}: was the share contacted?");
     }
 
+    private static async Task<(int Browse, int Save, string Why)> Try(ApiHost api, string role, string path)
+    {
+        var (status, body) = await Browse(api, role, path, website: true);
+        var save = await api.SendAsync(HttpMethod.Post, "/api/hosts",
+            new { kind = "static", domains = new[] { Guid.NewGuid().ToString("N") + ".example.com" }, tls = "none", rootPath = path }, role);
+        return ((int)status, (int)save.StatusCode, body["detail"]?.GetValue<string>() ?? "");
+    }
+
+    /// <summary>A link that cannot be followed to a comparable end must close the folder, not fall back to the typed path.</summary>
+    [Theory]
+    [InlineData(@"\\cpm-no-such-server.invalid\web\SITES~1")]
+    [InlineData(@"\\cpm-no-such-server.invalid\web\..\web")]
+    [InlineData(@"\\.\UNC\cpm-no-such-server.invalid\web")]
+    public async Task Links_with_an_odd_target_are_refused_for_operators(string target)
+    {
+        if (OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess) return; // symlinks need a privilege; CI has it
+        await using var api = ApiHost.Start();
+        var link = Path.Combine(api.Env.WebRoot("odd"), "link");
+        Directory.CreateSymbolicLink(link, target);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var (browse, save, _) = await Try(api, "operator", link);
+        Assert.Equal(400, browse);
+        Assert.True(save is 400 or 403, $"save: {save}");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}: was the share contacted?");
+    }
+
+    [Theory]
+    [InlineData("operator")]
+    [InlineData("admin")]
+    public async Task Long_chains_and_loops_of_links_are_refused(string role)
+    {
+        if (OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess) return; // symlinks need a privilege; CI has it
+        await using var api = ApiHost.Start();
+        var root = api.Env.WebRoot("chain");
+        var previous = api.Env.Paths.DataDir;
+        for (var i = 0; i < 80; i++)
+        {
+            var link = Path.Combine(root, "c" + i);
+            Directory.CreateSymbolicLink(link, previous);
+            previous = link;
+            if (i is 0 or 38 or 44 or 79) Assert.Equal((400, 400), ((await Try(api, role, link)).Browse, (await Try(api, role, link)).Save));
+        }
+        var loop = Path.Combine(root, "loop");
+        Directory.CreateSymbolicLink(loop, loop);
+        var (browse, save, why) = await Try(api, role, loop);
+        Assert.Equal((400, 400), (browse, save));
+        Assert.Contains("cannot be checked", why);
+    }
+
+    /// <summary>Only Windows knows where these end: the text in the link is a short name, or names a disk instead of a folder.</summary>
+    [Fact]
+    public async Task Windows_short_names_and_mounted_disks_do_not_hide_a_protected_folder()
+    {
+        if (!OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess || Environment.GetEnvironmentVariable("CI") is null) return; // mounts a disk: CI only
+        await using var api = ApiHost.Start();
+        var root = api.Env.WebRoot("win");
+        static void Run(string file, string args)
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
+            var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            Assert.True(p.ExitCode == 0, $"{file} {args}: {output}");
+        }
+
+        // A junction to a short name of Program Files, and one to an ordinary folder, which stays allowed.
+        Assert.True(Directory.Exists(@"C:\PROGRA~1"), "this runner has no short names");
+        Run("cmd.exe", $"/c mklink /J \"{Path.Combine(root, "short")}\" \"C:\\PROGRA~1\\Common Files\"");
+        Directory.CreateDirectory(Path.Combine(root, "plain"));
+        Run("cmd.exe", $"/c mklink /J \"{Path.Combine(root, "fine")}\" \"{Path.Combine(root, "plain")}\"");
+        var (browse, save, why) = await Try(api, "operator", Path.Combine(root, "short"));
+        Assert.Equal((400, 400), (browse, save));
+        Assert.Contains("Program Files", why);
+        Assert.Equal((200, 200), ((await Try(api, "operator", Path.Combine(root, "fine"))).Browse, (await Try(api, "operator", Path.Combine(root, "fine"))).Save));
+
+        // The disk of the data folder, mounted a second time in an ordinary folder.
+        var data = api.Env.Paths.DataDir;
+        var mount = Path.Combine(root, "mount");
+        Directory.CreateDirectory(mount);
+        using var volume = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mountvol.exe", $"{Path.GetPathRoot(data)} /L") { UseShellExecute = false, RedirectStandardOutput = true })!;
+        var name = (await volume.StandardOutput.ReadToEndAsync()).Trim();
+        Run("mountvol.exe", $"\"{mount}\" {name}");
+        try
+        {
+            var inside = Path.Combine(mount, Path.GetRelativePath(Path.GetPathRoot(data)!, data));
+            Assert.True(Directory.Exists(inside));
+            (browse, save, why) = await Try(api, "operator", inside);
+            Assert.Equal((400, 400), (browse, save));
+            Assert.Contains("data folder", why);
+            Assert.DoesNotContain(Path.GetFileName(data), Names((await Browse(api, "operator", Path.GetDirectoryName(inside), website: true)).Body));
+        }
+        finally
+        {
+            Run("mountvol.exe", $"\"{mount}\" /D");
+        }
+    }
+
     [Fact]
     public async Task Many_folders_beside_a_protected_one_are_listed_quickly()
     {
