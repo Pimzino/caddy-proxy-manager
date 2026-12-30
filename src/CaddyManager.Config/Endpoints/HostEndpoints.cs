@@ -158,8 +158,8 @@ internal static class HostEndpoints
         foreach (var (_, path) in WebsiteValidation.PublishedFiles(updated.ErrorPages, updated.Files))
             if (enabled && PathGuard.CheckStaticRoot(WebsiteValidation.FolderOf(path), http.RequestServices.GetRequiredService<AppPaths>(), EndpointSecurity.CertificateStore(http), isAdmin: true, EndpointSecurity.SharedStorage(http)) is { } fileProblem)
                 return ApiResults.BadRequest($"The host cannot be enabled: {fileProblem.Message}");
-        if (enabled && !await EndpointSecurity.IsAdminAsync(http) && (ServerPlaceholders.Find(updated).Count > 0 || updated is { Kind: HostKind.Static, Templates.Enabled: true }))
-            return EndpointSecurity.Forbidden("Only administrators can enable this host, because it uses templates or the placeholders {file.…} or {env.…}, which show files and variables of this server.");
+        if (enabled && !await EndpointSecurity.IsAdminAsync(http) && ServerPlaceholders.UsedBy(updated))
+            return EndpointSecurity.Forbidden(EndpointSecurity.EnableProblem);
 
         var verb = enabled ? "enabled" : "disabled";
         var isAdmin = await EndpointSecurity.IsAdminAsync(http);

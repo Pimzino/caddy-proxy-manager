@@ -75,7 +75,7 @@ A client that sends `Accept: text/plain`, such as a script, gets the listing as 
 curl.exe -H "Accept: text/plain" https://downloads.corp.example.com/
 ```
 
-**Time format of plain-text listings** sets how that time is written. Write the format with Go's reference time, `Mon Jan 2 15:04:05 MST 2006`: each part of it stands for the same part of the file's time.
+**Time format of plain-text listings** sets how that time is written. Write the format with Go's reference time, `Mon Jan 2 15:04:05 MST 2006`: each part of it stands for the same part of the file's time. With [templates](#templates) on, only admins can change it, and it may only contain letters, digits, spaces and `: / . , _ + - ( )`.
 
 | Format | Example |
 |---|---|

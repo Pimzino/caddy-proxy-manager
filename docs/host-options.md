@@ -151,7 +151,7 @@ The **Headers** tab adds, replaces or removes HTTP headers.
 
 - **Request headers** (proxy hosts only) are sent to the upstream. Caddy placeholders are allowed, for example `{http.request.remote.host}`.
 - **Response headers** (all kinds) are sent to clients, for example security headers or removing `Server`. Caddy placeholders are allowed, for example `{time.now.rfc3339}` for the current time such as `2026-11-04T09:43:25Z` (Caddy `v2.11.8` or later). They also apply to error responses, such as `401`, `502`, `503` and `404`, and they also act on headers sent by the upstream.
-- Only admins can add the placeholders `{file.…}` and `{env.…}` to a header or another text of a host, because they show files and variables of the server. Operators can use `{env.…}` in the paths of locations and access log levels. When a proxy host has such a placeholder, only admins can change where its requests go.
+- Only admins can add the placeholders `{file.…}` and `{env.…}` to a header or another text of a host, because they show files and variables of the server. Operators can use `{env.…}` in the path of a location or access log level, without wildcards. When a proxy host has such a placeholder, only admins can change where its requests go.
 
 | Field | Description |
 |---|---|

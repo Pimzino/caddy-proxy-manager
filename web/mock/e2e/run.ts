@@ -680,6 +680,7 @@ async function filePickerScenario() {
       await page.eval(`__e2e.click('button', 'Go', __e2e.dialog())`);
       await until('a second request', async () => asked === 1, 5_000);
       await off();
+      await page.waitFor('its answer', `!!__e2e.dialog().querySelector('[aria-busy="false"]') && !!__e2e.dialog().querySelector('[aria-label="Show drives"]')`);
       return eq(await page.eval(`__e2e.dialog().querySelector('[aria-label="Folder"]').id === __e2e.control('Root folder').id`), false, 'same id');
     });
     await page.eval(`__e2e.click('[aria-label="Show drives"]', undefined, __e2e.dialog())`);

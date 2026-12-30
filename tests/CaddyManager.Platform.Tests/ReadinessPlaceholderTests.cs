@@ -17,9 +17,10 @@ public class ReadinessPlaceholderTests
 
         hosts.Insert(new SiteHost { Domains = ["b.example.com"], Kind = HostKind.Response, ResponseBody = "{file.note.txt}", Enabled = false });
         hosts.Insert(new SiteHost { Domains = ["a.example.com"], ResponseHeaders = [new HeaderOp { Name = "X-A", Value = "{env.A}" }] });
+        hosts.Insert(new SiteHost { Domains = ["c.example.com"], Kind = HostKind.Static, Templates = new TemplateOptions { Enabled = true } });
         var check = ReadinessService.ServerPlaceholderCheck(env.Store)!;
         Assert.Equal((CheckStatus.Info, "Caddy"), (check.Status, check.Category));
-        Assert.Contains("a.example.com, b.example.com (disabled)", check.Summary);
+        Assert.Contains("a.example.com, b.example.com (disabled), c.example.com", check.Summary);
         Assert.DoesNotContain("plain", check.Summary);
     }
 }

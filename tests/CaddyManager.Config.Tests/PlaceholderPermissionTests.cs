@@ -80,6 +80,7 @@ public sealed class PlaceholderPermissionTests
             locations = new[] { new { path, upstreams = new[] { new { host = "10.0.0.9", port = 80 } } } },
         };
         Assert.Equal(HttpStatusCode.Forbidden, await Post(api, "/api/hosts", Proxy("/{env.A}{http.request.host}"), "operator"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Post(api, "/api/hosts", Proxy("/[{env.A}]"), "operator"));
         Assert.Equal(HttpStatusCode.Forbidden, await Post(api, "/api/hosts", Proxy("/a", "Path", "{env.A}"), "operator"));
         Assert.Contains(CaddyManager.Core.ServerPlaceholders.Find(new { php = new { env = new Dictionary<string, string> { ["{env.A}"] = "x" } } }), f => f.Text == "{env.A}");
         Assert.Contains(CaddyManager.Core.ServerPlaceholders.Find(new { headers = new[] { new { path = "{env.A}" } } }), f => f.Text == "{env.A}");
@@ -110,23 +111,75 @@ public sealed class PlaceholderPermissionTests
     }
 
     [Fact]
+    public async Task Saving_a_host_as_enabled_or_as_another_kind_follows_the_same_rules()
+    {
+        await using var api = ApiHost.Start();
+        object Host(string kind, bool enabled, string upstream = "10.0.0.8", string note = "", string? hostHeader = null, bool insecure = false, string balancing = "roundRobin") => new
+        {
+            upstreamHostHeader = hostHeader, upstreamTlsInsecure = insecure, loadBalancing = balancing,
+            kind, enabled, domains = new[] { "k.example.com" }, tls = "none", notes = note, responseStatus = 200, responseBody = "x",
+            upstreams = kind == "proxy" ? new[] { new { host = upstream, port = 80 } } : [],
+            requestHeaders = new[] { new { action = "set", name = "X-A", value = FileText } },
+        };
+        var (status, url) = await Create(api, Host("proxy", false));
+        Assert.Equal(HttpStatusCode.OK, status);
+        async Task<HttpStatusCode> Put(object body, string role = "operator") => (await api.SendAsync(HttpMethod.Put, url, body, role)).StatusCode;
+        Assert.Equal(HttpStatusCode.OK, await Put(Host("proxy", false, note: "changed")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Host("proxy", true)));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Host("proxy", false, hostHeader: "other.example.com")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Host("proxy", false, insecure: true)));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Host("proxy", false, balancing: "random")));
+
+        Assert.Equal(HttpStatusCode.OK, await Put(Host("response", true), "admin"));
+        Assert.Equal(HttpStatusCode.OK, await Put(Host("response", true, note: "changed")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Host("proxy", true, "10.0.0.7")));
+    }
+
+    [Fact]
     public async Task Templates_are_for_administrators()
     {
         await using var api = ApiHost.Start();
         string one = api.Env.WebRoot("one"), two = api.Env.WebRoot("two");
-        object Site(string root, bool templates, string? time = null, string note = "", string? page = null) => new
+        object Site(string root, bool templates, string? time = null, string note = "", string? page = null, bool enabled = true, string? answer = null) => new
         {
+            enabled, urlRules = answer is null ? [] : new[] { new { action = "respond", paths = new[] { "/x" }, body = answer } },
             kind = "static", domains = new[] { "s.example.com" }, tls = "none", rootPath = root, browse = true, browsePlainTimeFormat = time, notes = note,
             templates = new { enabled = templates }, files = new { browseTemplatePath = page },
         };
         Assert.Equal(HttpStatusCode.Forbidden, (await Create(api, Site(one, true), "operator")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await Create(api, Site(one, false, page: Path.Combine(one, "list.html")), "operator")).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await Create(api, Site(one, true, "2006 {{now}}"))).Status);
-        var (status, url) = await Create(api, Site(one, true));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Create(api, Site(one, true, "2006 {.999{now}}"))).Status);
+        var (status, url) = await Create(api, Site(one, true, "2006-01-02"));
         Assert.Equal(HttpStatusCode.OK, status);
         async Task<HttpStatusCode> Put(object body) => (await api.SendAsync(HttpMethod.Put, url, body, "operator")).StatusCode;
         Assert.Equal(HttpStatusCode.OK, await Put(Site(one, true, "2006-01-02", "changed")));
-        Assert.Equal(HttpStatusCode.Forbidden, await Put(Site(two, true)));
-        Assert.Equal(HttpStatusCode.OK, await Put(Site(two, false)));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Site(one, true, "2006")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Site(two, true, "2006-01-02")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Site(one, true, "2006-01-02", answer: "text")));
+        Assert.Equal(HttpStatusCode.OK, await Put(Site(two, false, answer: "text")));
+
+        // A disabled site with a listing page of its own: neither the button nor saving it as enabled.
+        var page = Path.Combine(two, "list.html");
+        Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Put, url, Site(two, false, page: page, enabled: false), "admin")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Site(two, false, page: page)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, url + "/enable", null, "operator")).StatusCode);
+    }
+
+    [Fact]
+    public void A_stored_time_format_that_would_run_as_a_template_is_left_out()
+    {
+        using var env = new TempEnv();
+        CaddyManager.Core.Models.SiteHost Site(string format, bool templates) => new()
+        {
+            Id = "h", Kind = CaddyManager.Core.Models.HostKind.Static, Domains = ["s.example.com"], Tls = CaddyManager.Core.Models.TlsMode.None, RootPath = @"D:\srv\www",
+            Browse = true, BrowsePlainTimeFormat = format, Templates = new() { Enabled = templates },
+        };
+        foreach (var (format, templates, used) in new[] { ("2006 {.999{ now }}", true, false), ("2006-01-02", true, true), ("2006 {x}", false, true) })
+        {
+            var r = CaddyManager.Config.Generation.CaddyConfigGenerator.Generate(Build.Input(env.Paths, new CaddyManager.Core.Models.CaddySettings(), [Site(format, templates)]));
+            Assert.Equal(used, r.ToJson().Contains("plain_time_format"));
+            Assert.Equal(!used, r.Warnings.Any(w => w.Contains("time format")));
+        }
     }
 }

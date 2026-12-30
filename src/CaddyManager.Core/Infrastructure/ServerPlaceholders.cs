@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using CaddyManager.Core.Models;
 
 namespace CaddyManager.Core;
 
@@ -15,8 +16,18 @@ public static partial class ServerPlaceholders
     [GeneratedRegex(@"\{env\.[^{}]*\}", RegexOptions.CultureInvariant)]
     private static partial Regex Variable();
 
-    /// <summary>Paths that requests are compared with: a variable is allowed there, because its value is not shown.</summary>
-    private static readonly string[] MatchedPaths = [".locations.path", ".locations.urlPattern", ".accessLogLevels.path"];
+    /// <summary>
+    /// Paths that requests are compared with: a variable is allowed there, because its value is not shown. Not together with
+    /// a wildcard, which would answer whether the value contains a character.
+    /// </summary>
+    private static readonly string[] MatchedPaths = [".locations.path", ".accessLogLevels.path"];
+
+    /// <summary>
+    /// The host shows or sends such data: by a placeholder, or because it runs templates, which can read every variable. A
+    /// listing page of its own is a template too.
+    /// </summary>
+    public static bool UsedBy(SiteHost h) => Find(h).Count > 0
+        || (h.Kind == HostKind.Static && (h.Templates is { Enabled: true } || h.Files?.BrowseTemplatePath is not null));
 
     public static bool In(string text) => Any().IsMatch(text);
 
@@ -43,7 +54,7 @@ public static partial class ServerPlaceholders
 
         void Check(string text, string field)
         {
-            if (!In(text) || (MatchedPaths.Contains(field) && !Variable().Replace(text, "").Contains('{'))) return;
+            if (!In(text) || (MatchedPaths.Contains(field) && !Variable().Replace(text, "").AsSpan().ContainsAny("{[]*?\\"))) return;
             found.Add((field, text));
         }
     }

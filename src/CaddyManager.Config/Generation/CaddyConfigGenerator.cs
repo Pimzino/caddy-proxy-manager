@@ -1403,6 +1403,11 @@ public static partial class CaddyConfigGenerator
         var browse = new JsonObject();
         var layout = h.BrowsePlainTimeFormat;
         if (string.IsNullOrEmpty(layout)) return browse;
+        if (WebsiteValidation.TemplateTimeFormatError(h) is { } problem)
+        {
+            ctx.Warn($"Host '{label}': {problem} Listings use Caddy's default format.");
+            return browse;
+        }
         if (InstalledCaddyOlderThan(ctx.Input.InstalledVersion, PlainTimeFormatMinVersion))
             ctx.Warn($"Host '{label}': the time format of plain-text listings needs Caddy {PlainTimeFormatMinVersion} or later (installed: {ctx.Input.InstalledVersion}); listings use Caddy's default format.");
         else

@@ -304,6 +304,19 @@ public static partial class WebsiteValidation
         return null;
     }
 
+    [GeneratedRegex(@"^[A-Za-z0-9 :/.,_+()\-]+$", RegexOptions.CultureInvariant)]
+    private static partial Regex PlainTimeText();
+
+    /// <summary>
+    /// With templates on the plain-text listing is executed too. Looking for the delimiter in the format is not enough,
+    /// because parts of a format can print nothing (".999") and join what is around them.
+    /// </summary>
+    internal static string? TemplateTimeFormatError(SiteHost h) =>
+        h.Templates is { Enabled: true } on && !string.IsNullOrWhiteSpace(h.BrowsePlainTimeFormat)
+        && (!PlainTimeText().IsMatch(h.BrowsePlainTimeFormat) || PlainTimeText().IsMatch(on.OpenDelimiter ?? "{{"))
+            ? "With templates on, the time format may only contain letters, digits, spaces and : / . , _ + - ( ), and the opening delimiter needs another character."
+            : null;
+
     // ------------------------------------------------------------------ host and settings
 
     internal static void ValidateHost(SiteHost h, Action<string, string> add)
@@ -322,8 +335,7 @@ public static partial class WebsiteValidation
         }
         if (h.Files is { } f) One("files", FilesError(f));
         if (h.Templates is { } t) One("templates", TemplatesError(t));
-        if (h.Templates is { Enabled: true } on && h.BrowsePlainTimeFormat?.Contains(on.OpenDelimiter ?? "{{", StringComparison.Ordinal) == true)
-            add("browsePlainTimeFormat", "The time format may not contain the opening delimiter of the templates: it would be executed.");
+        if (TemplateTimeFormatError(h) is { } format) add("browsePlainTimeFormat", format);
     }
 
     internal static void Validate(CaddySettings s, Validator v)

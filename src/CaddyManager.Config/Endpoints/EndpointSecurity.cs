@@ -124,20 +124,37 @@ internal static class EndpointSecurity
     /// </summary>
     private static string? ServerDataProblem(SiteHost host, SiteHost? existing)
     {
+        if (host.Enabled && existing is { Enabled: false } && ServerPlaceholders.UsedBy(host)) return EnableProblem;
         if (host.Kind == HostKind.Static)
         {
             var on = host.Templates is { Enabled: true };
-            if (on && (!Same(host.Templates, existing?.Templates) || !string.Equals(host.RootPath, existing?.RootPath, StringComparison.OrdinalIgnoreCase)))
-                return "Only administrators can turn templates on, change them, or change the root folder of a site that uses them, because templates can show variables of this server.";
+            if (on && (!Same(host.Templates, existing?.Templates) || !string.Equals(host.RootPath, existing?.RootPath, StringComparison.OrdinalIgnoreCase)
+                       || host.BrowsePlainTimeFormat != existing?.BrowsePlainTimeFormat))
+                return "Only administrators can turn templates on, change them, or change the root folder or time format of a site that uses them, because templates can show variables of this server.";
+            if (on && !Same(AnswerTexts(host), AnswerTexts(existing)))
+                return "Only administrators can change the texts of URL rules and error pages on a site that uses templates, because a template can include such an answer and run it.";
             if (host.Files?.BrowseTemplatePath is { } page && !string.Equals(page, existing?.Files?.BrowseTemplatePath, StringComparison.OrdinalIgnoreCase))
                 return "Only administrators can choose a listing page, because it is a template and can show variables of this server.";
         }
-        if (existing?.Kind == HostKind.Proxy && ServerPlaceholders.Find(existing).Count > 0 && !Same(Destinations(host), Destinations(existing)))
-            return "This host sends a file or variable of the server to its upstreams (a placeholder {file.…} or {env.…} that an administrator added). Only administrators can change its upstreams, locations and health check.";
+        // Whatever kind it is now: the headers of a proxy host stay stored when its kind changes, and are sent again after.
+        if (existing is not null && ServerPlaceholders.Find(existing).Count > 0 && !Same(Destinations(host), Destinations(existing)))
+            return "This host contains a placeholder {file.…} or {env.…}, which stands for a file or variable of the server. Only administrators can change its kind, upstreams, locations and health check, because they decide who receives it.";
         return null;
     }
 
-    private static object Destinations(SiteHost h) => new { h.Kind, h.Upstreams, h.Locations, h.UpstreamOptions, h.HealthCheck, h.Balancing };
+    public const string EnableProblem = "Only administrators can enable this host, because it uses templates, a listing page of its own or the placeholders {file.…} or {env.…}, which show files and variables of this server.";
+
+    private static object Destinations(SiteHost h) => new
+    {
+        h.Kind, h.Upstreams, h.Locations, h.UpstreamOptions, h.HealthCheck, h.LoadBalancing, h.Balancing, h.UpstreamHostHeader, h.UpstreamTlsInsecure, h.UpstreamNtlm,
+        HostHeader = (h.RequestHeaders ?? []).Where(r => r.Name.Equals("Host", StringComparison.OrdinalIgnoreCase)),
+    };
+
+    private static object AnswerTexts(SiteHost? h) => new
+    {
+        Rules = (h?.UrlRules ?? []).Select(r => r.Body).Where(b => !string.IsNullOrEmpty(b)),
+        Pages = (h?.ErrorPages ?? []).Select(p => p.Body).Where(b => !string.IsNullOrEmpty(b)),
+    };
 
     /// <summary>Equal as the API shows them. Password inputs are left out: they are empty when nothing changes.</summary>
     private static bool Same(object? a, object? b)

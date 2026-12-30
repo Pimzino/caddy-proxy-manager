@@ -64,7 +64,7 @@ A wrong clock breaks TLS and ACME. The remediation shows the `w32tm` commands to
 | Caddy running | Caddy is running | Fail | Yes, when Caddy is installed: starts Caddy |
 | Caddy admin API | The admin API listens on loopback and answers | Fail when it listens on a non-loopback address; Warning when Caddy runs but the API does not answer; Skipped when Caddy is stopped | No |
 | PHP at … | One check for each PHP address of the enabled [static sites with PHP](php.md): PHP answers, and only this server can reach its port | Fail when it does not answer; Warning when the port is also open on the network | No |
-| Placeholders for server data | Shown only when a host contains `{file.…}` or `{env.…}`, which stand for files and variables of the server | Info: names the hosts, so that you can check that an admin added each one on purpose | No |
+| Hosts that use server data | Shown only when a host contains `{file.…}` or `{env.…}`, runs [templates](static-sites.md#templates) or has a listing page of its own | Info: names the hosts, so that you can check that an admin set up each one on purpose | No |
 | Who can reach the Caddy admin API | Always Info | Explains that the admin API has no authentication and any local process can use it | No |
 
 See [Caddy service](caddy-service.md) and [Security](security.md).
