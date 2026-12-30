@@ -314,7 +314,9 @@ ManagerVersion, ManagerLatestVersion, ManagerLatestUrl, ManagerUpdateAvailable`;
 - Operators may NOT: set/change `AdvancedRoutesJson` (admin only — 403 when an operator changes it), point Static
   `RootPath` at/inside DataDir, the Caddy storage dir, the certificate store, a drive root, %WINDIR%, %ProgramFiles%
   (400 for everyone; UNC roots admin-only), or target the Caddy admin endpoint / manager UI ports on loopback with
-  an upstream or stream (400 for everyone).
+  an upstream or stream (400 for everyone). A static root needs a drive or share and no `{placeholder}` (400 for
+  everyone). `{file.*}` and `{env.*}` in any text of a host, stream or access list are admin-only (403 when an operator
+  adds or changes one; `{env.*}` is allowed in paths).
 - Certificate path-based sources (`/path`, `/pfx-path`, `/windows-store`, JSON re-point) are admin-only; only
   `.pem .crt .cer .key .pfx .p12` extensions; never inside DataDir except the configured certificate store; generic
   "cannot read" errors.

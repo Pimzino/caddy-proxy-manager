@@ -93,7 +93,7 @@ Fields that take a path on the server have a **Browse** button. It shows the dri
 - For a folder, select **Use this folder**. For a file, select the file. Only files that the field accepts are listed.
 - To open a network share, enter its path, such as `\\fileserver\web`, and select **Go**. The picker cannot list the computers of your network or their shares. Only admins can open a share.
 - The picker lists names only. It does not show what is in a file, and it cannot create folders.
-- You can still type a path in the field, for example of a folder that does not exist yet.
+- You can still type a path in the field, for example of a folder that does not exist yet. When the field already holds such a path, the picker opens the closest folder that exists and says so; **Cancel** keeps your path.
 - For the root folder of a static site and for error and listing pages, the picker leaves out [folders that may not be served](static-sites.md#folders-you-can-use). Operators can browse for these fields only; admins can browse for every field.
 
 ## Save and restart

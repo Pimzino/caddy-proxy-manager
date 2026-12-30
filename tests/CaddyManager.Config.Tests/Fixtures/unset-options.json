@@ -544,7 +544,7 @@
                       "handle": [
                         {
                           "handler": "file_server",
-                          "root": "/srv/h2"
+                          "root": "D:/srv/h2"
                         }
                       ],
                       "terminal": true
@@ -553,7 +553,7 @@
                       "handle": [
                         {
                           "handler": "file_server",
-                          "root": "/srv/h2",
+                          "root": "D:/srv/h2",
                           "hide": [
                             ".*"
                           ],
@@ -725,7 +725,7 @@
                       "handle": [
                         {
                           "handler": "file_server",
-                          "root": "/srv/h2"
+                          "root": "D:/srv/h2"
                         }
                       ],
                       "terminal": true
@@ -734,7 +734,7 @@
                       "handle": [
                         {
                           "handler": "file_server",
-                          "root": "/srv/h2",
+                          "root": "D:/srv/h2",
                           "hide": [
                             ".*"
                           ],

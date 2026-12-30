@@ -51,7 +51,7 @@ export function browseFiles({ HttpError, ok }: MockHelpers, isAdmin: boolean, c:
   if (input.nearest) while (path && !isFolder(path)) path = parentOf(path);
   const result = (r: BrowseResult) => ok(r);
   if (!path) return result({ path: '', problem: 'Choose a drive first.', entries: DRIVES, truncated: false });
-  if (!isFolder(path)) throw new HttpError(422, 'Folder not available', `${path} was not found on this server.`);
+  if (!isFolder(path)) throw new HttpError(422, 'Folder not available', `${path} was not found on this server.${input.extensions ? '' : ' If you will create it later, select Cancel and type the path in the field.'}`);
   const problem = !input.website ? null : /^.:\\$/.test(path) ? `The root folder '${path}' is a drive root. Choose a dedicated folder such as D:\\www\\example.` : PROTECTED.some((p) => within(p, path)) ? `The root folder '${path}' is a parent of a protected folder.` : null;
   const base = path.replace(/\\$/, '') + '\\';
   const entries = new Map<string, BrowseResult['entries'][number]>();

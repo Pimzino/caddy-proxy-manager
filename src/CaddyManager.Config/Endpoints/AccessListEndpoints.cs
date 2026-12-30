@@ -77,6 +77,7 @@ internal static class AccessListEndpoints
             if (body is null) return ApiResults.BadRequest("An access list object is required.");
             var list = new AccessList { Id = Entity.NewId() };
             if (Apply(body, list, previous: null, await GuardAsync(http, store)) is { } problem) return problem;
+            if (await EndpointSecurity.CheckPlaceholdersAsync(http, list, null) is { } denied) return denied;
             var col = store.Col<AccessList>();
             return await ConfigTransaction.RunAsync(http, $"Access list created: {list.Name}",
                 persist: () => col.Insert(list),
@@ -96,6 +97,7 @@ internal static class AccessListEndpoints
             if (existing is null) return ApiResults.NotFound("Access list");
             var list = new AccessList { Id = id, CreatedAt = existing.CreatedAt };
             if (Apply(body, list, existing, await GuardAsync(http, store)) is { } problem) return problem;
+            if (await EndpointSecurity.CheckPlaceholdersAsync(http, list, existing) is { } denied) return denied;
             return await ConfigTransaction.RunAsync(http, $"Access list updated: {list.Name}",
                 persist: () => col.Update(list),
                 rollback: () => col.Upsert(existing),

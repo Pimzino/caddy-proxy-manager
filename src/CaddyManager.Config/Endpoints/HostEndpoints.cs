@@ -202,6 +202,7 @@ internal static class StreamEndpoints
             body.CreatedAt = body.UpdatedAt = DateTime.UtcNow;
             ModelValidation.Normalize(body);
             if (ModelValidation.Validate(body, store) is { } problem) return problem;
+            if (await EndpointSecurity.CheckPlaceholdersAsync(http, body, null) is { } denied) return denied;
             var col = store.Col<StreamHost>();
             return await ConfigTransaction.RunAsync(http, $"Stream created: {Name(body)}",
                 persist: () => col.Insert(body),
@@ -225,6 +226,7 @@ internal static class StreamEndpoints
             body.UpdatedAt = DateTime.UtcNow;
             ModelValidation.Normalize(body);
             if (ModelValidation.Validate(body, store) is { } problem) return problem;
+            if (await EndpointSecurity.CheckPlaceholdersAsync(http, body, existing) is { } denied) return denied;
             return await ConfigTransaction.RunAsync(http, $"Stream updated: {Name(body)}",
                 persist: () => col.Update(body),
                 rollback: () => col.Upsert(existing),

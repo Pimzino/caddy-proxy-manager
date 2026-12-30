@@ -17,7 +17,7 @@ public sealed class WebsiteOptionsUnsetTests
         var hosts = new List<SiteHost>();
         SiteHost Add(HostKind kind, string domain, TlsMode tls = TlsMode.None)
         {
-            var h = new SiteHost { Id = "h" + hosts.Count, Kind = kind, Domains = [domain], Tls = tls, RootPath = "/srv/www", RedirectTarget = "https://target.example.com", ResponseBody = "x" };
+            var h = new SiteHost { Id = "h" + hosts.Count, Kind = kind, Domains = [domain], Tls = tls, RootPath = @"D:\srv\www", RedirectTarget = "https://target.example.com", ResponseBody = "x" };
             if (kind == HostKind.Proxy) h.Upstreams.Add(new Upstream { Host = "10.0.0.8", Port = 8080 });
             hosts.Add(h);
             return h;
@@ -33,7 +33,7 @@ public sealed class WebsiteOptionsUnsetTests
         var spa = Add(HostKind.Static, "spa.example.com");
         (spa.SpaFallback, spa.Browse, spa.BrowsePlainTimeFormat) = (true, true, "2006-01-02");
         Add(HostKind.Static, "empty.example.com").RootPath = "";
-        Add(HostKind.Static, "dot.example.com").RootPath = "/srv/.www";
+        Add(HostKind.Static, "dot.example.com").RootPath = @"D:\srv\.www";
         Add(HostKind.Static, "missing-list.example.com").AccessListId = "gone";
 
         var text = "";

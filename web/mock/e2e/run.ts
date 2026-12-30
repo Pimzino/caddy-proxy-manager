@@ -682,7 +682,7 @@ async function filePickerScenario() {
       await off();
       return eq(await page.eval(`__e2e.dialog().querySelector('[aria-label="Folder"]').id === __e2e.control('Root folder').id`), false, 'same id');
     });
-    await page.eval(`__e2e.click('[aria-label="Up one level"]', undefined, __e2e.dialog())`);
+    await page.eval(`__e2e.click('[aria-label="Show drives"]', undefined, __e2e.dialog())`);
     await page.waitFor('the drives', `${names}.length === 2`);
     await h.into('D:', 'D:\\');
     await h.into('Sites', 'D:\\Sites');
@@ -698,6 +698,21 @@ async function filePickerScenario() {
     await check(S, ['FILES-4'], 'a filled field opens where it points', async () => eq(await page.eval(`__e2e.dialog().querySelector('[aria-label="Folder"]').value`), 'D:\\Sites\\intranet', 'folder'));
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await check(S, ['FILES-5'], 'Escape closes only the picker', async () => eq(await page.eval(`document.querySelectorAll('[aria-modal="true"]').length`), 1, 'dialogs'));
+
+    await page.eval(`__e2e.set(__e2e.control('Root folder'), 'D:\\\\Sites\\\\new\\\\')`);
+    await h.openAt('Root folder');
+    await check(S, ['FILES-14'], 'a folder that does not exist yet: the picker says that it shows another one, and Cancel keeps the path', async () => {
+      await page.waitFor('the notice', `__e2e.has('does not exist yet. Showing D:\\\\Sites.')`);
+      await page.eval(`__e2e.click('button', 'Cancel', __e2e.dialog())`);
+      return eq(await h.value('Root folder'), 'D:\\Sites\\new\\', 'field');
+    });
+    await page.eval(`__e2e.set(__e2e.control('Root folder'), 'D:\\\\Sites\\\\')`);
+    await h.openAt('Root folder');
+    await page.eval(`__e2e.click('li button', 'downloads', __e2e.dialog())`);
+    await page.waitFor('the empty folder', `__e2e.has('No subfolders.')`);
+    await check(S, ['FILES-15'], 'a folder without subfolders can be used; no notice for a path that exists; the open folder has a name', async () =>
+      eq(await page.eval(`[__e2e.has('No subfolders. Files are not shown here. You can use this folder.'), __e2e.has('does not exist yet'), ${h.use}.disabled, __e2e.dialog().querySelector('[role="region"]').getAttribute('aria-label')]`), [true, false, false, 'Contents of D:\\Sites\\downloads'], 'picker'));
+    await page.eval(`__e2e.click('button', 'Cancel', __e2e.dialog())`);
 
     await page.goto(`${mock.base}/certificates`, `__e2e.has('Legacy intranet (Sectigo)')`, 'the certificates');
     await page.eval(`__e2e.click('button', 'Add certificate')`);

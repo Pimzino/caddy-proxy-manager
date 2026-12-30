@@ -26,7 +26,7 @@ A new custom response starts as a maintenance notice: status `503` with the body
 | Body | "This site is temporarily down for maintenance." | The response body. Leave it empty for an empty body. |
 | Compression | on | Compresses responses with zstd or gzip when the client supports it. |
 
-Caddy placeholders in the body, such as `{http.request.host}`, are replaced with their values. Other text in braces, such as JSON, is sent unchanged.
+Caddy placeholders in the body, such as `{http.request.host}`, are replaced with their values. Only admins can add `{file.…}` and `{env.…}`. Other text in braces, such as JSON, is sent unchanged.
 
 ## Examples
 

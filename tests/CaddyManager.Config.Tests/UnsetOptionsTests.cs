@@ -17,7 +17,7 @@ public sealed class UnsetOptionsTests
     {
         SiteHost Host(string id, HostKind kind, TlsMode tls, params string[] domains) => new()
         {
-            Id = id, Kind = kind, Tls = tls, Domains = [.. domains], ResponseBody = "x", RedirectTarget = "https://target.example.com", RootPath = "/srv/" + id,
+            Id = id, Kind = kind, Tls = tls, Domains = [.. domains], ResponseBody = "x", RedirectTarget = "https://target.example.com", RootPath = @"D:\srv\" + id,
             Upstreams = kind == HostKind.Proxy ? [new Upstream { Host = "10.0.0.8", Port = 8080 }, new Upstream { Host = "10.0.0.9", Port = 8443, Scheme = UpstreamScheme.Https }] : [],
         };
         var wildcard = Host("h1", HostKind.Proxy, TlsMode.Acme, "*.example.com", "example.com");

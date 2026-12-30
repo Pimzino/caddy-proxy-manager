@@ -94,7 +94,7 @@ curl.exe -H "Accept: text/plain" https://downloads.corp.example.com/
 Caddy runs as the LocalSystem account, so it reads the folder as the computer.
 
 - For a share, enter the UNC path, such as `\\fileserver\web\intranet`, and grant read access to the computer account (`DOMAIN\SERVER$`).
-- Only admins can set a UNC path. An operator can edit a static site whose UNC root an admin set, as long as the root stays the same.
+- Only admins can set a UNC path, or a drive letter that is mapped to a share. An operator can edit a static site whose UNC root an admin set, as long as the root stays the same.
 
 These roots are refused for everyone:
 
@@ -103,7 +103,7 @@ These roots are refused for everyone:
 - the Windows folder, the Program Files folders and the Caddy Proxy Manager program folder;
 - the Caddy Proxy Manager data folder, Caddy's storage folder, the certificate store and the shared Caddy storage folder of a cluster;
 - any folder inside or above one of those folders;
-- relative paths, paths with `..`, short names such as `PROGRA~1`, and device paths that start with `\\?\` or `\\.\`.
+- paths without a drive letter such as `/sites`, relative paths, paths with `..`, paths with a placeholder (`{…}`), short names such as `PROGRA~1`, and device paths that start with `\\?\` or `\\.\`.
 
 Symbolic links and junctions on local drives are resolved before the check. A link that leads to a share counts as a UNC path. A root is refused when it contains a link whose target cannot be checked, for example a link that leads back to itself; enter the folder the link leads to instead.
 

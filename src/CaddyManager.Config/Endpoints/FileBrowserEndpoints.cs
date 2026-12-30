@@ -45,12 +45,12 @@ internal static class FileBrowserEndpoints
             if (path.Length > 0)
             {
                 if (PathGuard.FormProblem(path) is { } form) return ApiResults.BadRequest(char.ToUpperInvariant(form[0]) + form[1..]);
-                if (!isAdmin && PathGuard.IsUnc(path)) return EndpointSecurity.Forbidden("Only administrators can browse a network share (UNC path).");
+                if (!isAdmin && (PathGuard.IsUnc(path) || PathGuard.IsNetworkDrive(path))) return EndpointSecurity.Forbidden("Only administrators can browse a network share (UNC path).");
             }
             var rules = input.Website ? new WebsiteRules(paths, EndpointSecurity.CertificateStore(http), isAdmin, EndpointSecurity.SharedStorage(http)) : null;
             try
             {
-                return await Task.Run(() => List(path, input, rules), ct).WaitAsync(Timeout, ct);
+                return await Task.Run(() => List(path, input, rules, isAdmin), ct).WaitAsync(Timeout, ct);
             }
             catch (TimeoutException)
             {
@@ -74,9 +74,9 @@ internal static class FileBrowserEndpoints
         public Func<string, bool> Open { get; } = PathGuard.StaticRootBrowsing(Paths, Store, IsAdmin, Shared);
     }
 
-    private static IResult List(string path, BrowseInput input, WebsiteRules? rules)
+    private static IResult List(string path, BrowseInput input, WebsiteRules? rules, bool isAdmin)
     {
-        if (path.Length == 0) return Results.Ok(Drives());
+        if (path.Length == 0) return Results.Ok(Drives(isAdmin));
 
         path = System.IO.Path.GetFullPath(path);
         // Before anything is looked up: the answer must not tell what exists inside a protected folder.
@@ -85,12 +85,12 @@ internal static class FileBrowserEndpoints
         if (input.Nearest)
             while (!Directory.Exists(path))
             {
-                if (System.IO.Path.GetDirectoryName(path) is not { Length: > 0 } up) return Results.Ok(Drives());
+                if (System.IO.Path.GetDirectoryName(path) is not { Length: > 0 } up) return Results.Ok(Drives(isAdmin));
                 path = up;
             }
         var problem = rules?.Problem(path);
         if (problem is not null && !rules!.Open(path)) return ApiResults.BadRequest(problem);
-        if (!Directory.Exists(path)) return ApiResults.Failed("Folder not available", $"{path} was not found on this server.");
+        if (!Directory.Exists(path)) return ApiResults.Failed("Folder not available", $"{path} was not found on this server." + (input.Extensions is null ? " If you will create it later, select Cancel and type the path in the field." : ""));
 
         var files = input.Extensions?.OfType<string>().Select(e => e.ToLowerInvariant()).ToHashSet();
         var entries = new List<BrowseEntry>();
@@ -110,13 +110,14 @@ internal static class FileBrowserEndpoints
             entries.OrderByDescending(e => e.Folder).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList(), truncated));
     }
 
-    private static BrowseResult Drives()
+    private static BrowseResult Drives(bool isAdmin)
     {
         var drives = new List<BrowseEntry>();
         foreach (var d in DriveInfo.GetDrives())
         {
             try
             {
+                if (!isAdmin && d.DriveType == DriveType.Network) continue;
                 if (!d.IsReady) continue;
                 drives.Add(new BrowseEntry(string.IsNullOrWhiteSpace(d.VolumeLabel) || d.VolumeLabel == d.Name ? d.Name : $"{d.Name} ({d.VolumeLabel})", d.Name, true));
             }

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ChevronRight, File, Folder, FolderOpen, HardDrive } from 'lucide-react';
 import { errorMessage } from '@/api/client';
 import { useBrowseFiles, useMe } from '@/api/hooks';
@@ -67,6 +67,7 @@ function ServerPathDialog({
   const listing = useBrowseFiles({ path: at.path, nearest: at.nearest, website, extensions: pick === 'file' ? (extensions ?? []) : null });
   const [typed, setTyped] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLInputElement>(null);
   const data = listing.data;
   const go = (path: string) => {
     setTyped(null);
@@ -76,7 +77,15 @@ function ServerPathDialog({
   };
   // Text in the box that was not opened yet: "this folder" would be another one than the box shows.
   const pending = typed !== null && typed.trim() !== (data?.path ?? '');
+  const same = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
+  const missing = pick === 'folder' && at.nearest && start !== '' && data && !same(data.path, start);
+  // The end of a long path names the folder that is open.
+  useEffect(() => {
+    if (box.current && typed === null) box.current.scrollLeft = box.current.scrollWidth;
+  }, [data?.path, typed]);
   const files = data?.entries.some((e) => !e.folder);
+
+  const up = listing.isError ? 'Show drives' : 'Up one level';
 
   return (
     <Dialog
@@ -84,7 +93,7 @@ function ServerPathDialog({
       onClose={onClose}
       size="lg"
       title={pick === 'folder' ? 'Choose a folder on the server' : 'Choose a file on the server'}
-      description={pick === 'file' && extensions ? `Shows folders and ${extensions.join(', ')} files.` : undefined}
+      description={pick === 'file' ? `Select a file to use it.${extensions ? ` Shows folders and ${extensions.join(', ')} files.` : ''}` : undefined}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -98,13 +107,14 @@ function ServerPathDialog({
     >
       <div className="flex flex-col gap-3">
         <div className="flex gap-2">
-          <Button iconOnly aria-label="Up one level" title="Up one level" icon={<ArrowUp size={14} />} disabled={data?.parent == null && !listing.isError} onClick={() => go(data?.parent ?? '')} />
+          <Button iconOnly aria-label={up} title={up} icon={<ArrowUp size={14} />} disabled={data?.parent == null && !listing.isError} onClick={() => go(data?.parent ?? '')} />
           <Input
+            ref={box}
             mono
             spellCheck={false}
             aria-label="Folder"
             className="min-w-0 flex-1"
-            placeholder={isAdmin ? 'This server’s drives. For a share, enter \\\\server\\share' : 'This server’s drives'}
+            placeholder="This server’s drives"
             value={typed ?? data?.path ?? at.path}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
@@ -117,12 +127,29 @@ function ServerPathDialog({
             Go
           </Button>
         </div>
-        {listing.isError && (
-          <Callout tone="danger" title="This folder cannot be opened">
-            {errorMessage(listing.error)}
+        {pending ? (
+          <p className="text-xs text-fg-subtle">Select Go to open the path you entered.</p>
+        ) : (
+          isAdmin && <p className="text-xs text-fg-subtle">{'For a network share, enter \\\\server\\share and select Go.'}</p>
+        )}
+        {missing && (
+          <Callout tone="info">
+            {start} does not exist yet. Showing {data.path || 'the drives'}. To keep the path you typed, select Cancel.
           </Callout>
         )}
-        <div ref={list} tabIndex={-1} aria-busy={listing.isFetching} className="h-80 overflow-y-auto rounded-md border border-border focus:outline-none">
+        <div
+          ref={list}
+          role="region"
+          aria-label={data?.path ? `Contents of ${data.path}` : 'Drives'}
+          tabIndex={-1}
+          aria-busy={listing.isFetching}
+          className="h-80 overflow-y-auto rounded-md border border-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
+          {listing.isError && (
+            <Callout tone="danger" title="This folder cannot be opened" className="m-3">
+              {errorMessage(listing.error)}
+            </Callout>
+          )}
           {!data && !listing.isError && (
             <div className="flex h-full items-center justify-center">
               <Spinner />
@@ -135,7 +162,8 @@ function ServerPathDialog({
                   <button
                     type="button"
                     onClick={() => (e.folder ? go(e.path) : onPick(e.path))}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-fg hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    title={e.name}
+                    className="flex min-h-11 w-full items-center gap-2 px-3 py-1.5 sm:min-h-8 text-left text-sm text-fg hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                   >
                     {data.path === '' ? (
                       <HardDrive size={14} className="shrink-0 text-fg-subtle" aria-hidden />
@@ -152,11 +180,11 @@ function ServerPathDialog({
             </ul>
           )}
           {data?.entries.length === 0 && (
-            <p className="p-6 text-center text-sm text-fg-subtle">{pick === 'folder' ? 'No folders in here.' : 'No folders or matching files in here.'}</p>
+            <p className="p-6 text-center text-sm text-fg-subtle">{pick === 'folder' ? `No subfolders. Files are not shown here.${data.problem ? '' : ' You can use this folder.'}` : 'No folders or matching files in here.'}</p>
           )}
         </div>
-        {pending && <p className="text-xs text-fg-subtle">Select Go to open the path you entered.</p>}
         {data?.truncated && <p className="text-xs text-fg-subtle">Only the first {data.entries.length} entries are shown. Enter the path above to open a folder that is missing.</p>}
+        {data?.path === '' && pick === 'folder' && <p className="text-xs text-fg-subtle">Open a drive, then choose a folder.</p>}
         {data?.problem && data.path !== '' && <p className="text-xs text-fg-subtle">{data.problem}</p>}
         {data && !data.problem && pick === 'file' && !files && data.entries.length > 0 && <p className="text-xs text-fg-subtle">No matching files in this folder.</p>}
       </div>

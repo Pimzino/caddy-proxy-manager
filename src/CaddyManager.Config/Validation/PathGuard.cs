@@ -9,7 +9,7 @@ public sealed record PathProblem(int Status, string Message);
 /// <summary>
 /// Guards file system paths an operator/administrator can make Caddy (running as LocalSystem) read: static site roots
 /// and certificate files referenced by path. Paths are compared lexically in canonical form (Windows and Unix syntax
-/// are understood on every OS) and again after resolving symbolic links / junctions on the local machine.
+/// are understood on every OS, but Windows itself accepts no path without a drive) and again after resolving symbolic links / junctions on the local machine.
 /// </summary>
 public static partial class PathGuard
 {
@@ -37,6 +37,8 @@ public static partial class PathGuard
     {
         if (string.IsNullOrWhiteSpace(root)) return null;
         if (!TryCanonical(root, out var canon, out var error)) return new PathProblem(400, $"Root folder: {error}");
+        if (HasPlaceholder(root))
+            return new PathProblem(400, $"The root folder '{root.Trim()}' contains '{{'. Caddy would replace it with other text for each request, so the folder cannot be checked; enter the folder itself.");
         if (canon.Depth == 0)
             return new PathProblem(400, $"The root folder '{root.Trim()}' is a drive root. Serving a whole drive would expose every file on it; choose a dedicated folder such as D:\\www\\example.");
         if (canon.Style == Style.Unc && canon.UncShare is { } share && share.EndsWith('$'))
@@ -71,7 +73,7 @@ public static partial class PathGuard
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(d => Locate(d, contactShares: false).Forms).ToList();
         return folder =>
         {
-            if (!TryCanonical(folder, out _, out _)) return false;
+            if (!TryCanonical(folder, out _, out _) || HasPlaceholder(folder)) return false;
             var place = Locate(folder, contactShares: false);
             if (place.OnShare ? !isAdmin : place.Unclear) return false;
             if (place.Forms.Any(f => f.UncShare?.EndsWith('$') == true)) return false;
@@ -84,6 +86,16 @@ public static partial class PathGuard
 
     /// <summary>Windows takes any two leading slashes for a UNC path, also "/\".</summary>
     public static bool IsUnc(string path) => path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/';
+
+    /// <summary>Caddy expands {placeholders} in a root when a request arrives, also those a visitor controls.</summary>
+    private static bool HasPlaceholder(string path) => path.Contains('{');
+
+    /// <summary>A drive letter that stands for a share. Answered from the drive table, without contacting the share.</summary>
+    public static bool IsNetworkDrive(string path)
+    {
+        if (!OperatingSystem.IsWindows() || !DriveRegex().IsMatch(path)) return false;
+        return new DriveInfo(path[..1]).DriveType == DriveType.Network;
+    }
 
     private static IEnumerable<(string Dir, string Label)> ProtectedFolders(AppPaths paths, string certificateStore, string? sharedStorage = null)
     {
@@ -187,6 +199,9 @@ public static partial class PathGuard
     /// </param>
     private static Place Locate(string path, bool contactShares)
     {
+        path = path.Trim();
+        // Only a protected folder from the settings can still have this form: a path to check was refused before.
+        if (IsDriveless(path)) path = Path.GetFullPath(path);
         var forms = new List<Canon>();
         bool Add(string? p)
         {
@@ -198,13 +213,19 @@ public static partial class PathGuard
         // unreachable, and this also runs during config generation.
         if (Add(path) && forms[0].Style == Style.Unc) return new Place(forms, true, false);
 
-        var walk = WalkLinks(path.Trim());
-        if (!walk.Followed) return new Place(forms, false, false);
+        var networkDrive = IsNetworkDrive(path);
+        if (networkDrive && !contactShares) return new Place(forms, true, false);
+
+        var walk = WalkLinks(path);
+        if (!walk.Followed) return new Place(forms, networkDrive, false);
         var known = Add(walk.Path) && !walk.Mounted;
         // The system's own answer as well: it has the long name of C:\PROGRA~1 and the drive letter of a mounted disk.
-        if (!walk.OnShare || contactShares) known |= Add(FinalPath(path.Trim()));
-        return new Place(forms, walk.OnShare, !known);
+        if (!walk.OnShare || contactShares) known |= Add(FinalPath(path));
+        return new Place(forms, walk.OnShare || networkDrive, !known);
     }
+
+    /// <summary>"/folder" on Windows: a folder on whatever drive the reading process is on.</summary>
+    private static bool IsDriveless(string path) => OperatingSystem.IsWindows() && path.StartsWith('/') && !IsUnc(path);
 
     private static bool IsWithin(Canon child, Canon parent)
     {
@@ -249,7 +270,7 @@ public static partial class PathGuard
             prefix = char.ToLowerInvariant(p[0]) + @":\";
             rest = p[3..];
         }
-        else if (p.StartsWith('/'))
+        else if (p.StartsWith('/') && !IsDriveless(p))
         {
             style = Style.Unix;
             prefix = "/";

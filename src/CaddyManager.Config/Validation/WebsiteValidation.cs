@@ -24,6 +24,12 @@ public static partial class WebsiteValidation
     private static partial Regex MimeType();
     [GeneratedRegex(@"\{\s*(file|env)\.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ServerSecretPlaceholder();
+    [GeneratedRegex(@"\{\s*file\.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ServerFilePlaceholder();
+
+    /// <summary>The text has a placeholder for a file on this server or, unless excepted, for one of its environment variables.</summary>
+    internal static bool ShowsServerData(string text, bool exceptVariables) => (exceptVariables ? ServerFilePlaceholder() : ServerSecretPlaceholder()).IsMatch(text);
+
     [GeneratedRegex(@"\{[^{}]*\}", RegexOptions.CultureInvariant)]
     private static partial Regex Placeholder();
 
