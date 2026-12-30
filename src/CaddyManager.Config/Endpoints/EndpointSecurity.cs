@@ -73,6 +73,7 @@ internal static class EndpointSecurity
             return Forbidden("Only administrators can add or change advanced routes (raw Caddy JSON), because they bypass the manager's safety checks.");
 
         if (await CheckPlaceholdersAsync(http, host, existing) is { } denied) return denied;
+        if (!isAdmin && ServerDataProblem(host, existing) is { } serverData) return Forbidden(serverData);
 
         // SRV records name their own ports, so they could lead to the Caddy admin API, which no check here can foresee.
         if (!isAdmin && SrvUpstreams(host).Except(existing is null ? [] : SrvUpstreams(existing)).Any())
@@ -108,31 +109,57 @@ internal static class EndpointSecurity
     /// <summary>
     /// Caddy replaces {file.*} and {env.*} by a file or a variable of this server, which it reads as LocalSystem. Only
     /// administrators may add one, in any text of a host, stream or access list; an existing one stays while its field does.
-    /// {env.*} is allowed in the paths a request is compared with, where its value is not shown.
     /// </summary>
     public static async Task<IResult?> CheckPlaceholdersAsync<T>(HttpContext http, T next, T? existing) where T : class
     {
-        var added = ServerPlaceholders(next).Except(existing is null ? [] : ServerPlaceholders(existing)).Any();
+        var added = ServerPlaceholders.Find(next).Except(existing is null ? [] : ServerPlaceholders.Find(existing)).Any();
         return added && !await IsAdminAsync(http)
             ? Forbidden("Only administrators can add or change the placeholders {file.…} and {env.…}, because they show files and variables of this server.")
             : null;
     }
 
-    private static List<(string Field, string Text)> ServerPlaceholders<T>(T item)
+    /// <summary>
+    /// What else shows data of this server, or sends an administrator's placeholder somewhere, and so is not for operators:
+    /// Go templates can read every environment variable, and a new upstream receives the headers that are already there.
+    /// </summary>
+    private static string? ServerDataProblem(SiteHost host, SiteHost? existing)
     {
-        var found = new List<(string, string)>();
-        Walk(JsonSerializer.SerializeToNode(item, JsonDefaults.Api), "", "");
-        return found;
+        if (host.Kind == HostKind.Static)
+        {
+            var on = host.Templates is { Enabled: true };
+            if (on && (!Same(host.Templates, existing?.Templates) || !string.Equals(host.RootPath, existing?.RootPath, StringComparison.OrdinalIgnoreCase)))
+                return "Only administrators can turn templates on, change them, or change the root folder of a site that uses them, because templates can show variables of this server.";
+            if (host.Files?.BrowseTemplatePath is { } page && !string.Equals(page, existing?.Files?.BrowseTemplatePath, StringComparison.OrdinalIgnoreCase))
+                return "Only administrators can choose a listing page, because it is a template and can show variables of this server.";
+        }
+        if (existing?.Kind == HostKind.Proxy && ServerPlaceholders.Find(existing).Count > 0 && !Same(Destinations(host), Destinations(existing)))
+            return "This host sends a file or variable of the server to its upstreams (a placeholder {file.…} or {env.…} that an administrator added). Only administrators can change its upstreams, locations and health check.";
+        return null;
+    }
 
-        void Walk(JsonNode? node, string field, string name)
+    private static object Destinations(SiteHost h) => new { h.Kind, h.Upstreams, h.Locations, h.UpstreamOptions, h.HealthCheck, h.Balancing };
+
+    /// <summary>Equal as the API shows them. Password inputs are left out: they are empty when nothing changes.</summary>
+    private static bool Same(object? a, object? b)
+    {
+        return JsonNode.DeepEquals(Plain(a), Plain(b));
+
+        static JsonNode? Plain(object? value)
+        {
+            var node = JsonSerializer.SerializeToNode(value, JsonDefaults.Api);
+            Strip(node);
+            return node;
+        }
+
+        static void Strip(JsonNode? node)
         {
             if (node is JsonObject o)
-                foreach (var (key, value) in o) Walk(value, field + "." + key, key);
-            else if (node is JsonArray a)
-                foreach (var value in a) Walk(value, field, name);
-            else if (node?.GetValueKind() == JsonValueKind.String && node.GetValue<string>() is var text
-                     && WebsiteValidation.ShowsServerData(text, exceptVariables: name is "path" or "urlPattern"))
-                found.Add((field, text));
+            {
+                foreach (var key in o.Select(x => x.Key).Where(k => k.EndsWith("Password", StringComparison.OrdinalIgnoreCase) || k.EndsWith("Secret", StringComparison.OrdinalIgnoreCase)).ToList()) o.Remove(key);
+                foreach (var (_, child) in o) Strip(child);
+            }
+            else if (node is JsonArray array)
+                foreach (var child in array) Strip(child);
         }
     }
 

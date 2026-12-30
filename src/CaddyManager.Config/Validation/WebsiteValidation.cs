@@ -22,14 +22,6 @@ public static partial class WebsiteValidation
     private static partial Regex EnvName();
     [GeneratedRegex(@"^[A-Za-z0-9!#$&^_.+*\-]+/[A-Za-z0-9!#$&^_.+*\-]+$", RegexOptions.CultureInvariant)]
     private static partial Regex MimeType();
-    [GeneratedRegex(@"\{\s*(file|env)\.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex ServerSecretPlaceholder();
-    [GeneratedRegex(@"\{\s*file\.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex ServerFilePlaceholder();
-
-    /// <summary>The text has a placeholder for a file on this server or, unless excepted, for one of its environment variables.</summary>
-    internal static bool ShowsServerData(string text, bool exceptVariables) => (exceptVariables ? ServerFilePlaceholder() : ServerSecretPlaceholder()).IsMatch(text);
-
     [GeneratedRegex(@"\{[^{}]*\}", RegexOptions.CultureInvariant)]
     private static partial Regex Placeholder();
 
@@ -162,7 +154,7 @@ public static partial class WebsiteValidation
         return p.Kind switch
         {
             ErrorPageKind.Text when (p.Body ?? "").Length > MaxErrorPageText => ("body", $"At most {MaxErrorPageText} characters. Use a file for longer pages."),
-            ErrorPageKind.Text when ServerSecretPlaceholder().IsMatch(p.Body ?? "") => ("body", "The placeholders {file.…} and {env.…} are not allowed here."),
+            ErrorPageKind.Text when ServerPlaceholders.In(p.Body ?? "") => ("body", "The placeholders {file.…} and {env.…} are not allowed here."),
             ErrorPageKind.Text when p.ContentType.Any(char.IsControl) => ("contentType", "The content type may not contain line breaks."),
             ErrorPageKind.File when FileError(p.FilePath) is { } m => ("filePath", m),
             ErrorPageKind.Redirect when TargetError(p.RedirectUrl) is { } m => ("redirectUrl", m),
@@ -174,7 +166,7 @@ public static partial class WebsiteValidation
     private static string? TargetError(string? url) =>
         url is null ? "Enter a URL (http:// or https://) or a path starting with /."
         : url.Any(c => char.IsControl(c) || c == ' ') ? "The URL may not contain spaces or line breaks."
-        : ServerSecretPlaceholder().IsMatch(url) ? "The placeholders {file.…} and {env.…} are not allowed here."
+        : ServerPlaceholders.In(url) ? "The placeholders {file.…} and {env.…} are not allowed here."
         : (url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal)) || NetUtil.IsHttpUrl(Placeholder().Replace(url, "x")) ? null
         : "Enter a URL (http:// or https://) or a path starting with /.";
 
@@ -196,7 +188,7 @@ public static partial class WebsiteValidation
                 return TargetError(r.Target) is { } t ? ("target", t) : null;
             case UrlRuleAction.Respond:
                 if (r.StatusCode is < 200 or > 599) return ("statusCode", "Enter 200 to 599.");
-                if (r.Body is { } b && (b.Length > MaxErrorPageText || ServerSecretPlaceholder().IsMatch(b))) return ("body", "The text is too long, or contains {file.…} or {env.…}.");
+                if (r.Body is { } b && (b.Length > MaxErrorPageText || ServerPlaceholders.In(b))) return ("body", "The text is too long, or contains {file.…} or {env.…}.");
                 return null;
             case UrlRuleAction.Rewrite:
                 if (r.Target is { } to)
@@ -223,7 +215,7 @@ public static partial class WebsiteValidation
 
     private const int MaxChanges = 50;
     private const string NotUsable = "Line breaks and the placeholders {file.…} and {env.…} are not allowed here.";
-    private static bool Usable(string text) => !text.Any(char.IsControl) && !ServerSecretPlaceholder().IsMatch(text);
+    private static bool Usable(string text) => !text.Any(char.IsControl) && !ServerPlaceholders.In(text);
 
     private static (string Field, string Message)? ReplacementError(UrlReplacement x) =>
         x.Find.Length == 0 ? ("find", "Enter what to replace.")
@@ -275,7 +267,7 @@ public static partial class WebsiteValidation
         foreach (var (n, v) in p.Env)
         {
             if (!EnvName().IsMatch(n)) return ("env", $"'{n}' is not a variable name.");
-            if (v.Length > 4000 || v.Contains('\0') || ServerSecretPlaceholder().IsMatch(v)) return ("env", $"'{n}': the value is too long, or contains {{file.…}} or {{env.…}}.");
+            if (v.Length > 4000 || v.Contains('\0') || ServerPlaceholders.In(v)) return ("env", $"'{n}': the value is too long, or contains {{file.…}} or {{env.…}}.");
         }
         if (p.RequestBuffersKb is < 1 or > 1_048_576) return ("requestBuffersKb", "Enter 1 to 1048576 KiB, or leave empty for 4.");
         foreach (var (v, field) in new[] { (p.DialTimeoutSeconds, "dialTimeoutSeconds"), (p.ReadTimeoutSeconds, "readTimeoutSeconds"), (p.WriteTimeoutSeconds, "writeTimeoutSeconds") })
@@ -330,6 +322,8 @@ public static partial class WebsiteValidation
         }
         if (h.Files is { } f) One("files", FilesError(f));
         if (h.Templates is { } t) One("templates", TemplatesError(t));
+        if (h.Templates is { Enabled: true } on && h.BrowsePlainTimeFormat?.Contains(on.OpenDelimiter ?? "{{", StringComparison.Ordinal) == true)
+            add("browsePlainTimeFormat", "The time format may not contain the opening delimiter of the templates: it would be executed.");
     }
 
     internal static void Validate(CaddySettings s, Validator v)

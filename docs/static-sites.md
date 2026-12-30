@@ -53,7 +53,7 @@ With **Directory browsing** on, the group also has:
 | Largest, newest or last first | off | Reverses the order. |
 | Most entries in a listing | `10000` | The rest is left out. |
 | Show where links point to | off | Shows the target of symbolic links. |
-| Listing page of your own | empty | Path of a Go HTML template that replaces Caddy's listing page. Its folder must be one that [may be served](#folders-you-can-use). |
+| Listing page of your own | empty | Admin only. Path of a Go HTML template that replaces Caddy's listing page. Its folder must be one that [may be served](#folders-you-can-use). |
 
 ## Templates
 
@@ -65,7 +65,7 @@ With **Execute templates** on, Caddy executes Go templates in the text files of 
 | Opening delimiter, Closing delimiter | `{{`, `}}` | Change both when the files use `{{ }}` for something else, such as Vue. |
 
 > [!WARNING]
-> A template can read every file in the root folder and the environment variables of the Caddy service. Turn templates on only for folders whose authors you trust. They cannot be combined with PHP, because text that a visitor enters could then be executed.
+> A template can read every file in the root folder and the environment variables of the Caddy service, so only admins can turn templates on or change them, and only admins can change the root folder of a site that uses them. Turn templates on only for folders whose authors you trust. They cannot be combined with PHP, because text that a visitor enters could then be executed.
 
 ## Plain-text listings
 

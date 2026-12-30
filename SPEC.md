@@ -316,7 +316,9 @@ ManagerVersion, ManagerLatestVersion, ManagerLatestUrl, ManagerUpdateAvailable`;
   (400 for everyone; UNC roots admin-only), or target the Caddy admin endpoint / manager UI ports on loopback with
   an upstream or stream (400 for everyone). A static root needs a drive or share and no `{placeholder}` (400 for
   everyone). `{file.*}` and `{env.*}` in any text of a host, stream or access list are admin-only (403 when an operator
-  adds or changes one; `{env.*}` is allowed in paths).
+  adds or changes one; `{env.*}` is allowed in location and access log level paths). Also admin-only: templates, the root
+  of a site with templates, a listing page, enabling a host with any of these, and the upstreams, locations and health
+  check of a proxy host that has such a placeholder. Readiness lists hosts with placeholders (`caddy.placeholders`).
 - Certificate path-based sources (`/path`, `/pfx-path`, `/windows-store`, JSON re-point) are admin-only; only
   `.pem .crt .cer .key .pfx .p12` extensions; never inside DataDir except the configured certificate store; generic
   "cannot read" errors.

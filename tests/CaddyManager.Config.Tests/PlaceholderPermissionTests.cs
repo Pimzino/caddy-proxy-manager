@@ -62,4 +62,71 @@ public sealed class PlaceholderPermissionTests
         var allowed = await api.SendAsync(HttpMethod.Post, "/api/hosts", Proxy("/{env.API_PREFIX}"), "operator");
         Assert.True(allowed.StatusCode == HttpStatusCode.OK, await allowed.Content.ReadAsStringAsync());
     }
+
+    private static async Task<(HttpStatusCode Status, string Url)> Create(ApiHost api, object body, string role = "admin")
+    {
+        var r = await api.SendAsync(HttpMethod.Post, "/api/hosts", body, role);
+        return (r.StatusCode, r.IsSuccessStatusCode ? "/api/hosts/" + JsonNode.Parse(await r.Content.ReadAsStringAsync())!["item"]!["id"]!.GetValue<string>() : "");
+    }
+
+    [Fact]
+    public async Task A_variable_in_a_path_is_the_only_exception()
+    {
+        await using var api = ApiHost.Start();
+        object Proxy(string path, string name = "X-A", string value = "1") => new
+        {
+            kind = "proxy", domains = new[] { "p.example.com" }, tls = "none", upstreams = new[] { new { host = "10.0.0.8", port = 80 } },
+            responseHeaders = new[] { new { action = "set", name, value } },
+            locations = new[] { new { path, upstreams = new[] { new { host = "10.0.0.9", port = 80 } } } },
+        };
+        Assert.Equal(HttpStatusCode.Forbidden, await Post(api, "/api/hosts", Proxy("/{env.A}{http.request.host}"), "operator"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Post(api, "/api/hosts", Proxy("/a", "Path", "{env.A}"), "operator"));
+        Assert.Contains(CaddyManager.Core.ServerPlaceholders.Find(new { php = new { env = new Dictionary<string, string> { ["{env.A}"] = "x" } } }), f => f.Text == "{env.A}");
+        Assert.Contains(CaddyManager.Core.ServerPlaceholders.Find(new { headers = new[] { new { path = "{env.A}" } } }), f => f.Text == "{env.A}");
+    }
+
+    [Fact]
+    public async Task An_operator_cannot_send_an_administrators_placeholder_somewhere_else()
+    {
+        await using var api = ApiHost.Start();
+        object Proxy(string upstream, string note, bool location = false) => new
+        {
+            kind = "proxy", domains = new[] { "p.example.com" }, tls = "none", notes = note,
+            upstreams = new[] { new { host = upstream, port = 80 } }, upstreamOptions = new { forwardProxyUrl = "http://proxy.example.com:3128" },
+            requestHeaders = new[] { new { action = "set", name = "X-A", value = FileText } },
+            locations = location ? new[] { new { path = "/x", upstreams = new[] { new { host = "10.0.0.9", port = 80 } } } } : [],
+        };
+        var (status, url) = await Create(api, Proxy("10.0.0.8", "a"));
+        Assert.Equal(HttpStatusCode.OK, status);
+        async Task<HttpStatusCode> Put(object body, string role = "operator") => (await api.SendAsync(HttpMethod.Put, url, body, role)).StatusCode;
+        Assert.Equal(HttpStatusCode.OK, await Put(Proxy("10.0.0.8", "b")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Proxy("10.0.0.7", "b")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Proxy("10.0.0.8", "b", location: true)));
+        Assert.Equal(HttpStatusCode.OK, await Put(Proxy("10.0.0.7", "b"), "admin"));
+
+        Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Post, url + "/disable", null, "operator")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, url + "/enable", null, "operator")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Post, url + "/enable", null, "admin")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Templates_are_for_administrators()
+    {
+        await using var api = ApiHost.Start();
+        string one = api.Env.WebRoot("one"), two = api.Env.WebRoot("two");
+        object Site(string root, bool templates, string? time = null, string note = "", string? page = null) => new
+        {
+            kind = "static", domains = new[] { "s.example.com" }, tls = "none", rootPath = root, browse = true, browsePlainTimeFormat = time, notes = note,
+            templates = new { enabled = templates }, files = new { browseTemplatePath = page },
+        };
+        Assert.Equal(HttpStatusCode.Forbidden, (await Create(api, Site(one, true), "operator")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Create(api, Site(one, false, page: Path.Combine(one, "list.html")), "operator")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Create(api, Site(one, true, "2006 {{now}}"))).Status);
+        var (status, url) = await Create(api, Site(one, true));
+        Assert.Equal(HttpStatusCode.OK, status);
+        async Task<HttpStatusCode> Put(object body) => (await api.SendAsync(HttpMethod.Put, url, body, "operator")).StatusCode;
+        Assert.Equal(HttpStatusCode.OK, await Put(Site(one, true, "2006-01-02", "changed")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(Site(two, true)));
+        Assert.Equal(HttpStatusCode.OK, await Put(Site(two, false)));
+    }
 }
