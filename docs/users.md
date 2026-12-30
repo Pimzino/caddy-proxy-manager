@@ -26,7 +26,11 @@ Accounts come from two sources:
 | Proxy hosts, redirects, static sites, custom responses | View | Add, edit, enable, disable, duplicate, delete | Same as operator |
 | Advanced routes (raw Caddy JSON) on a host | View, secrets masked | View, secrets masked | View and edit |
 | Static site root on a network share (UNC path) | – | Keep an existing one unchanged | Set and change |
-| The placeholders `{file.…}` and `{env.…}` in a host, stream or access list | – | Keep existing ones unchanged; `{env.…}` in paths | Yes |
+| The placeholders `{file.…}` and `{env.…}` in a host, stream or access list | – | Keep existing ones unchanged; `{env.…}` in the path of a location or access log level, without wildcards | Yes |
+| Kind, upstreams, load balancing, `Host` header, locations and health check of a host that has such a placeholder | – | View | Yes |
+| Templates and a listing page of your own on a static site | – | Keep unchanged | Yes |
+| Texts of URL rules and error pages on a site that uses templates | – | Keep unchanged | Yes |
+| Enable a host that uses templates, a listing page of its own or such a placeholder | – | – | Yes |
 | **Browse** for a path on the server | – | Local folders and files a website may use | Everywhere, including network shares |
 | Proxy host that forwards to this console | – | – | Allowed (to publish the console through Caddy) |
 | Streams | View | Add, edit, delete | Same as operator |

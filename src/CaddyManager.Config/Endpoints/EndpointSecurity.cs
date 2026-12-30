@@ -73,6 +73,7 @@ internal static class EndpointSecurity
             return Forbidden("Only administrators can add or change advanced routes (raw Caddy JSON), because they bypass the manager's safety checks.");
 
         if (await CheckPlaceholdersAsync(http, host, existing) is { } denied) return denied;
+        if (!isAdmin && ServerDataProblem(host, existing) is { } serverData) return Forbidden(serverData);
 
         // SRV records name their own ports, so they could lead to the Caddy admin API, which no check here can foresee.
         if (!isAdmin && SrvUpstreams(host).Except(existing is null ? [] : SrvUpstreams(existing)).Any())
@@ -108,31 +109,74 @@ internal static class EndpointSecurity
     /// <summary>
     /// Caddy replaces {file.*} and {env.*} by a file or a variable of this server, which it reads as LocalSystem. Only
     /// administrators may add one, in any text of a host, stream or access list; an existing one stays while its field does.
-    /// {env.*} is allowed in the paths a request is compared with, where its value is not shown.
     /// </summary>
     public static async Task<IResult?> CheckPlaceholdersAsync<T>(HttpContext http, T next, T? existing) where T : class
     {
-        var added = ServerPlaceholders(next).Except(existing is null ? [] : ServerPlaceholders(existing)).Any();
+        var added = ServerPlaceholders.Find(next).Except(existing is null ? [] : ServerPlaceholders.Find(existing)).Any();
         return added && !await IsAdminAsync(http)
             ? Forbidden("Only administrators can add or change the placeholders {file.…} and {env.…}, because they show files and variables of this server.")
             : null;
     }
 
-    private static List<(string Field, string Text)> ServerPlaceholders<T>(T item)
+    /// <summary>
+    /// What else shows data of this server, or sends an administrator's placeholder somewhere, and so is not for operators:
+    /// Go templates can read every environment variable, and a new upstream receives the headers that are already there.
+    /// </summary>
+    private static string? ServerDataProblem(SiteHost host, SiteHost? existing)
     {
-        var found = new List<(string, string)>();
-        Walk(JsonSerializer.SerializeToNode(item, JsonDefaults.Api), "", "");
-        return found;
+        if (host.Enabled && existing is { Enabled: false } && ServerPlaceholders.UsedBy(host)) return EnableProblem;
+        if (host.Kind == HostKind.Static)
+        {
+            var on = host.Templates is { Enabled: true };
+            if (on && (!Same(host.Templates, existing?.Templates) || !string.Equals(host.RootPath, existing?.RootPath, StringComparison.OrdinalIgnoreCase)
+                       || host.BrowsePlainTimeFormat != existing?.BrowsePlainTimeFormat))
+                return "Only administrators can turn templates on, change them, or change the root folder or time format of a site that uses them, because templates can show variables of this server.";
+            if (on && !Same(AnswerTexts(host), AnswerTexts(existing)))
+                return "Only administrators can change the texts of URL rules and error pages on a site that uses templates, because a template can include such an answer and run it.";
+            if (host.Files?.BrowseTemplatePath is { } page && !string.Equals(page, existing?.Files?.BrowseTemplatePath, StringComparison.OrdinalIgnoreCase))
+                return "Only administrators can choose a listing page, because it is a template and can show variables of this server.";
+        }
+        // Whatever kind it is now: the headers of a proxy host stay stored when its kind changes, and are sent again after.
+        if (existing is not null && ServerPlaceholders.Find(existing).Count > 0 && !Same(Destinations(host), Destinations(existing)))
+            return "This host contains a placeholder {file.…} or {env.…}, which stands for a file or variable of the server. Only administrators can change its kind, upstreams, locations and health check, because they decide who receives it.";
+        return null;
+    }
 
-        void Walk(JsonNode? node, string field, string name)
+    public const string EnableProblem = "Only administrators can enable this host, because it uses templates, a listing page of its own or the placeholders {file.…} or {env.…}, which show files and variables of this server.";
+
+    private static object Destinations(SiteHost h) => new
+    {
+        h.Kind, h.Upstreams, h.Locations, h.UpstreamOptions, h.HealthCheck, h.LoadBalancing, h.Balancing, h.UpstreamHostHeader, h.UpstreamTlsInsecure, h.UpstreamNtlm,
+        HostHeader = (h.RequestHeaders ?? []).Where(r => r.Name.Equals("Host", StringComparison.OrdinalIgnoreCase)),
+    };
+
+    private static object AnswerTexts(SiteHost? h) => new
+    {
+        Rules = (h?.UrlRules ?? []).Select(r => r.Body).Where(b => !string.IsNullOrEmpty(b)),
+        Pages = (h?.ErrorPages ?? []).Select(p => p.Body).Where(b => !string.IsNullOrEmpty(b)),
+    };
+
+    /// <summary>Equal as the API shows them. Password inputs are left out: they are empty when nothing changes.</summary>
+    private static bool Same(object? a, object? b)
+    {
+        return JsonNode.DeepEquals(Plain(a), Plain(b));
+
+        static JsonNode? Plain(object? value)
+        {
+            var node = JsonSerializer.SerializeToNode(value, JsonDefaults.Api);
+            Strip(node);
+            return node;
+        }
+
+        static void Strip(JsonNode? node)
         {
             if (node is JsonObject o)
-                foreach (var (key, value) in o) Walk(value, field + "." + key, key);
-            else if (node is JsonArray a)
-                foreach (var value in a) Walk(value, field, name);
-            else if (node?.GetValueKind() == JsonValueKind.String && node.GetValue<string>() is var text
-                     && WebsiteValidation.ShowsServerData(text, exceptVariables: name is "path" or "urlPattern"))
-                found.Add((field, text));
+            {
+                foreach (var key in o.Select(x => x.Key).Where(k => k.EndsWith("Password", StringComparison.OrdinalIgnoreCase) || k.EndsWith("Secret", StringComparison.OrdinalIgnoreCase)).ToList()) o.Remove(key);
+                foreach (var (_, child) in o) Strip(child);
+            }
+            else if (node is JsonArray array)
+                foreach (var child in array) Strip(child);
         }
     }
 

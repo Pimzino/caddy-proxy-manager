@@ -158,6 +158,7 @@ public sealed partial class ReadinessService(
             checks.AddRange(connTask.Result);
             if (windows) checks.Add(WinHttpProxyCheck(ReadWinHttpProxy(), sys?.WinHttpProxy, ctx.Binary));
             if (SmtpAuthCheck(store) is { } smtpAuth) checks.Add(smtpAuth);
+            if (ServerPlaceholderCheck(store) is { } placeholders) checks.Add(placeholders);
             checks.AddRange(dnsTask.Result);
             checks.AddRange(await CaddyChecksAsync(ctx, status, ct));
             checks.AddRange(phpTask.Result);
@@ -986,6 +987,20 @@ public sealed partial class ReadinessService(
             Summary = n.SmtpAuth == SmtpAuthMode.OAuth2ClientCredentials
                 ? $"E-mail through {n.SmtpHost} uses OAuth2 (client credentials), which is not affected by the Basic authentication retirement."
                 : $"E-mail through {n.SmtpHost} does not authenticate.",
+        };
+    }
+
+    /// <summary>Hosts that can show or forward files or variables of this server. Older versions let operators add them.</summary>
+    internal static ReadinessCheck? ServerPlaceholderCheck(IStore store)
+    {
+        var hosts = store.Col<SiteHost>().FindAll().Where(ServerPlaceholders.UsedBy)
+            .Select(h => (h.Domains.FirstOrDefault() ?? h.Id) + (h.Enabled ? "" : " (disabled)")).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (hosts.Count == 0) return null;
+        return new ReadinessCheck
+        {
+            Id = "caddy.placeholders", Category = "Caddy", Title = "Hosts that use server data", Status = CheckStatus.Info,
+            Summary = $"{hosts.Count} host(s) can show or send files or variables of this server, because they contain {{file.…}} or {{env.…}}, run templates or have a listing page of their own: {string.Join(", ", hosts)}.",
+            Remediation = "Check that an administrator set up each one on purpose. If not, remove the placeholder, template or page, and change the secrets it could show.",
         };
     }
 

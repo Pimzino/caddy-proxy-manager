@@ -242,6 +242,7 @@ function HostEditorInner({ onClose, kind, host, initial, readOnly }: HostEditorP
                 kind={kind}
                 hostHeaderMode={hostHeaderMode}
                 setHostHeaderMode={setHostHeaderMode}
+                templatesSaved={!!host?.templates?.enabled}
               />
             </TabPanel>
           </fieldset>
@@ -307,6 +308,7 @@ function DetailsTab({
   kind,
   hostHeaderMode,
   setHostHeaderMode,
+  templatesSaved,
 }: {
   form: SiteHostFields;
   set: Setter;
@@ -314,6 +316,7 @@ function DetailsTab({
   kind: HostKind;
   hostHeaderMode: HostHeaderMode;
   setHostHeaderMode: (m: HostHeaderMode) => void;
+  templatesSaved: boolean;
 }) {
   const dynamic = form.upstreamOptions?.dynamic;
   const anyHttps = dynamic ? dynamic.scheme === 'https' : form.upstreams.some((u) => u.scheme === 'https');
@@ -552,7 +555,7 @@ function DetailsTab({
           {errors.spaFallback && <p className="text-xs text-danger">{errors.spaFallback}</p>}
           <PhpGroup form={form} set={set} errors={errors} />
           <FileOptionsGroup form={form} set={set} errors={errors} />
-          <TemplatesGroup form={form} set={set} errors={errors} />
+          <TemplatesGroup form={form} set={set} errors={errors} saved={templatesSaved} />
         </Section>
       )}
 

@@ -63,14 +63,17 @@ export function FileOptionsGroup({ form, set, errors }: Props) {
   );
 }
 
-export function TemplatesGroup({ form, set, errors }: Props) {
+/** saved: templates are on in the stored host, so anyone may turn them back on after turning them off by mistake. */
+export function TemplatesGroup({ form, set, errors, saved }: Props & { saved: boolean }) {
+  const { isAdmin } = useAuth();
   const t = form.templates ?? newTemplates();
   const change = (key: string, v: unknown) => set('templates', { ...t, [key]: v });
   return (
     <OptionGroup title="Templates" summary="execute Go templates in text files" count={t.enabled ? 1 + countSet(TEMPLATE_FIELDS, values(t)) : 0} error={under(errors, 'templates')}>
       <SwitchField
         label="Execute templates"
-        description="Text files can include other files, show request data and read environment variables of the Caddy service. Only for folders whose authors you trust."
+        description="Text files can include other files, show request data and read environment variables of the Caddy service. Only for folders whose authors you trust. Only admins can turn this on."
+        disabled={!isAdmin && !saved}
         checked={t.enabled}
         onChange={(v) => change('enabled', v)}
       />

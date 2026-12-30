@@ -77,8 +77,8 @@ function ServerPathDialog({
   };
   // Text in the box that was not opened yet: "this folder" would be another one than the box shows.
   const pending = typed !== null && typed.trim() !== (data?.path ?? '');
-  const same = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
-  const missing = pick === 'folder' && at.nearest && start !== '' && data && !same(data.path, start);
+  const plain = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  const missing = pick === 'folder' && at.nearest && start !== '' && data && plain(data.path) !== plain(start);
   // The end of a long path names the folder that is open.
   useEffect(() => {
     if (box.current && typed === null) box.current.scrollLeft = box.current.scrollWidth;

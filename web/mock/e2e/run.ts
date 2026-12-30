@@ -680,6 +680,7 @@ async function filePickerScenario() {
       await page.eval(`__e2e.click('button', 'Go', __e2e.dialog())`);
       await until('a second request', async () => asked === 1, 5_000);
       await off();
+      await page.waitFor('its answer', `!!__e2e.dialog().querySelector('[aria-busy="false"]') && !!__e2e.dialog().querySelector('[aria-label="Show drives"]')`);
       return eq(await page.eval(`__e2e.dialog().querySelector('[aria-label="Folder"]').id === __e2e.control('Root folder').id`), false, 'same id');
     });
     await page.eval(`__e2e.click('[aria-label="Show drives"]', undefined, __e2e.dialog())`);
@@ -738,7 +739,7 @@ async function filePickerScenario() {
     });
     await page.goto(`${mock.base}/settings?tab=caddy`, `__e2e.has('Certificate store path')`, 'the Caddy settings');
     await h.openAt('Certificate store path');
-    await page.goto(`${mock.base}/settings?tab=ui`, `__e2e.has('About this installation')`, 'the UI settings');
+    await page.goto(`${mock.base}/settings?tab=ui`, `__e2e.has('About this installation') && __e2e.all('[role="switch"]').some((x) => x.getAttribute('aria-checked') === 'false')`, 'the UI settings');
     await page.eval(`(() => { const s = __e2e.all('[role="switch"]').find((x) => x.getAttribute('aria-checked') === 'false'); s.click(); return true; })()`);
     await page.waitFor('the PFX field', `__e2e.has('PFX certificate path')`);
     await h.openAt('PFX certificate path');
