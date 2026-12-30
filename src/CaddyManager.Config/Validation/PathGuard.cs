@@ -50,26 +50,35 @@ public static partial class PathGuard
             return new PathProblem(400,
                 $"The root folder '{root.Trim()}' is {relation} {label} ({dir}). Serving it would expose files the web server must never publish; choose a dedicated folder such as D:\\www\\example.");
         }
-        if (canon.Style == Style.Unc && !isAdmin)
+        // Also when a link on a local drive leads to the share.
+        if (!isAdmin && Forms(root).Any(f => f.Style == Style.Unc))
             return new PathProblem(403, "Only administrators can serve a static site from a network share (UNC path).");
         return null;
     }
 
     /// <summary>
-    /// For a folder <see cref="CheckStaticRoot"/> refuses: true when it may still be opened to reach one that can be served
-    /// (a drive root, or a folder that merely contains a protected one). Protected folders themselves stay closed.
+    /// Which folders a file picker may open on the way to a static site root: every one <see cref="CheckStaticRoot"/>
+    /// accepts, plus those it only refuses for being a drive root or containing a protected folder. Protected folders stay
+    /// closed. The protected folders are looked up once, so the result is cheap to ask for each folder of a listing.
     /// </summary>
-    public static bool MayLeadToStaticRoot(string folder, AppPaths paths, string certificateStore, bool isAdmin, string? sharedStorage = null)
+    public static Func<string, bool> StaticRootBrowsing(AppPaths paths, string certificateStore, bool isAdmin, string? sharedStorage = null)
     {
-        if (!TryCanonical(folder, out var canon, out _)) return false;
-        if (canon.Style == Style.Unc && (!isAdmin || canon.UncShare?.EndsWith('$') == true)) return false;
-        return ProtectedFolders(paths, certificateStore, sharedStorage).All(p => Relation(folder, p.Dir) is null or "a parent of");
+        var protectedForms = ProtectedFolders(paths, certificateStore, sharedStorage).Select(p => p.Dir)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(Forms).ToList();
+        return folder =>
+        {
+            if (!TryCanonical(folder, out _, out _)) return false;
+            var forms = Forms(folder);
+            if (forms.Any(f => f.Style == Style.Unc && (!isAdmin || f.UncShare?.EndsWith('$') == true))) return false;
+            return protectedForms.All(p => Relation(forms, p) is null or "a parent of");
+        };
     }
 
     /// <summary>Why a path cannot be used at all (relative, '..', device path, short name, ...); null when its form is fine.</summary>
     public static string? FormProblem(string path) => TryCanonical(path, out _, out var error) ? null : error;
 
-    public static bool IsUnc(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal);
+    /// <summary>Windows takes any two leading slashes for a UNC path, also "/\".</summary>
+    public static bool IsUnc(string path) => path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/';
 
     private static IEnumerable<(string Dir, string Label)> ProtectedFolders(AppPaths paths, string certificateStore, string? sharedStorage = null)
     {
@@ -117,10 +126,10 @@ public static partial class PathGuard
     }
 
     /// <summary>"the same as" / "inside" / "a parent of" when the two folders overlap (lexically or after resolving links).</summary>
-    private static string? Relation(string candidate, string protectedDir)
+    private static string? Relation(string candidate, string protectedDir) => Relation(Forms(candidate), Forms(protectedDir));
+
+    private static string? Relation(List<Canon> candidates, List<Canon> protects)
     {
-        var candidates = Forms(candidate);
-        var protects = Forms(protectedDir);
         foreach (var c in candidates)
         {
             foreach (var p in protects)
@@ -188,8 +197,9 @@ public static partial class PathGuard
         var p = raw.Trim();
         if (p.Length == 0) { error = "the path is empty."; return false; }
         if (p.Any(char.IsControl)) { error = "the path contains control characters."; return false; }
-        if (p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal) ||
-            p.StartsWith("//?/", StringComparison.Ordinal) || p.StartsWith("//./", StringComparison.Ordinal) || p.StartsWith(@"\??\", StringComparison.Ordinal))
+        var prefixed = p.Replace('/', '\\');
+        if (prefixed.StartsWith(@"\\?\", StringComparison.Ordinal) || prefixed.StartsWith(@"\\.\", StringComparison.Ordinal) ||
+            prefixed.StartsWith(@"\??\", StringComparison.Ordinal))
         {
             error = @"device paths (\\?\ or \\.\) are not supported; use a normal drive letter or UNC path.";
             return false;
@@ -199,7 +209,7 @@ public static partial class PathGuard
         string prefix;
         string rest;
         string? share = null;
-        if (p.StartsWith(@"\\", StringComparison.Ordinal) || p.StartsWith("//", StringComparison.Ordinal))
+        if (IsUnc(p))
         {
             style = Style.Unc;
             var parts = p[2..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
@@ -254,27 +264,39 @@ public static partial class PathGuard
         return true;
     }
 
-    /// <summary>Resolves symbolic links / junctions along a local path. Null when the path is not native to this OS or cannot be inspected.</summary>
+    /// <summary>
+    /// Resolves symbolic links / junctions along a local path, also those a link's own target passes through. A link to a
+    /// share ends the walk: the share is returned but not contacted, because that would sign this server in to it. Null
+    /// when the path is not native to this OS or cannot be inspected.
+    /// </summary>
     internal static string? ResolveLinks(string native)
     {
         try
         {
             if (!Path.IsPathFullyQualified(native)) return null;
-            var full = Path.GetFullPath(native);
-            var root = Path.GetPathRoot(full);
-            if (string.IsNullOrEmpty(root)) return null;
-            var parts = full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
-            var current = root;
-            for (var i = 0; i < parts.Length; i++)
+            var (current, rest) = Split(Path.GetFullPath(native));
+            for (var links = 0; rest.TryPop(out var name);)
             {
-                var next = Path.Combine(current, parts[i]);
-                FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
-                if (!info.Exists) return Path.Combine([next, .. parts.Skip(i + 1)]);
-                if (info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
-                    next = target.FullName;
-                current = next;
+                var next = Path.Combine(current, name);
+                FileSystemInfo info = new DirectoryInfo(next) is { Exists: true } dir ? dir : new FileInfo(next);
+                if (info.LinkTarget is { } target)
+                {
+                    if (++links > 40) return null; // a loop
+                    if (target.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) target = @"\\" + target[8..];
+                    if (IsUnc(target)) return Path.Combine([target, .. rest]);
+                    (current, var inTarget) = Split(Path.GetFullPath(target, current));
+                    foreach (var part in inTarget.Reverse()) rest.Push(part);
+                }
+                else if (info.Exists) current = next;
+                else return Path.Combine([next, .. rest]);
             }
             return current;
+
+            static (string Root, Stack<string> Parts) Split(string full)
+            {
+                var root = Path.GetPathRoot(full)!;
+                return (root, new(full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Reverse()));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

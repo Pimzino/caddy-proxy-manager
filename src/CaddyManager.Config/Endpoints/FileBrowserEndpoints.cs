@@ -11,7 +11,7 @@ namespace CaddyManager.Config.Endpoints;
 /// <param name="Website">The path will be served to visitors: only what a static site may use is offered.</param>
 /// <param name="Extensions">Files to list (".pem"); empty list = every file; null = folders only.</param>
 /// <param name="Nearest">When Path does not exist, list its nearest existing parent (opening the picker on a stale value).</param>
-public sealed record BrowseInput(string? Path, bool Website, string[]? Extensions, bool Nearest);
+public sealed record BrowseInput(string? Path, bool Website, string?[]? Extensions, bool Nearest);
 
 public sealed record BrowseEntry(string Name, string Path, bool Folder);
 
@@ -70,7 +70,8 @@ internal static class FileBrowserEndpoints
     private sealed record WebsiteRules(AppPaths Paths, string Store, bool IsAdmin, string? Shared)
     {
         public string? Problem(string folder) => PathGuard.CheckStaticRoot(folder, Paths, Store, IsAdmin, Shared)?.Message;
-        public bool Open(string folder) => PathGuard.MayLeadToStaticRoot(folder, Paths, Store, IsAdmin, Shared);
+        /// <summary>May be opened, although perhaps not chosen.</summary>
+        public Func<string, bool> Open { get; } = PathGuard.StaticRootBrowsing(Paths, Store, IsAdmin, Shared);
     }
 
     private static IResult List(string path, BrowseInput input, WebsiteRules? rules)
@@ -91,7 +92,7 @@ internal static class FileBrowserEndpoints
         if (problem is not null && !rules!.Open(path)) return ApiResults.BadRequest(problem);
         if (!Directory.Exists(path)) return ApiResults.Failed("Folder not available", $"{path} was not found on this server.");
 
-        var files = input.Extensions?.Select(e => e.ToLowerInvariant()).ToHashSet();
+        var files = input.Extensions?.OfType<string>().Select(e => e.ToLowerInvariant()).ToHashSet();
         var entries = new List<BrowseEntry>();
         var truncated = false;
         foreach (var e in new DirectoryInfo(path).EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 }))
@@ -101,8 +102,7 @@ internal static class FileBrowserEndpoints
             var folder = e.Attributes.HasFlag(FileAttributes.Directory);
             if (!folder && (files is null || problem is not null || (files.Count > 0 && !files.Contains(e.Extension.ToLowerInvariant())))) continue;
             // Inside a folder that may be served only a link can lead to a protected one.
-            if (folder && rules is not null && (problem is not null || e.Attributes.HasFlag(FileAttributes.ReparsePoint)) &&
-                rules.Problem(e.FullName) is not null && !rules.Open(e.FullName)) continue;
+            if (folder && rules is not null && (problem is not null || e.Attributes.HasFlag(FileAttributes.ReparsePoint)) && !rules.Open(e.FullName)) continue;
             if (entries.Count == MaxEntries) { truncated = true; break; }
             entries.Add(new BrowseEntry(e.Name, e.FullName, folder));
         }

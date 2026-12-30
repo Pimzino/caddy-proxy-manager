@@ -674,11 +674,23 @@ async function filePickerScenario() {
     await check(S, ['FILES-2'], 'a website is not offered protected folders', async () => eq(await page.eval(names), ['ProgramData', 'Users'], 'folders'));
     await h.type('D:\\Nowhere');
     await page.waitFor('the error', `__e2e.has('was not found on this server')`);
+    await check(S, ['FILES-13'], 'Go tries the same path again after an error, and the path box is not tied to the field behind it', async () => {
+      let asked = 0;
+      const off = await page.intercept('*/api/files/browse', 'Request', () => { asked++; return null; });
+      await page.eval(`__e2e.click('button', 'Go', __e2e.dialog())`);
+      await until('a second request', async () => asked === 1, 5_000);
+      await off();
+      return eq(await page.eval(`__e2e.dialog().querySelector('[aria-label="Folder"]').id === __e2e.control('Root folder').id`), false, 'same id');
+    });
     await page.eval(`__e2e.click('[aria-label="Up one level"]', undefined, __e2e.dialog())`);
     await page.waitFor('the drives', `${names}.length === 2`);
     await h.into('D:', 'D:\\');
     await h.into('Sites', 'D:\\Sites');
     await h.into('intranet', 'D:\\Sites\\intranet');
+    await page.eval(`__e2e.set(__e2e.dialog().querySelector('[aria-label="Folder"]'), 'D:\\\\Sites\\\\errors')`);
+    await check(S, ['FILES-12'], 'a path that was typed but not opened cannot be chosen by mistake', async () => eq(await page.eval(`${h.use}.disabled`), true, 'Use this folder disabled'));
+    await h.type('D:\\Sites\\intranet');
+    await page.waitFor('the folder again', `!${h.use}.disabled`);
     await page.eval(`${h.use}.click()`);
     await check(S, ['FILES-3'], 'after a wrong path the picker goes on; the chosen folder is in the field and the editor is still open', async () =>
       eq([await h.value('Root folder'), await page.eval(`document.querySelectorAll('[aria-modal="true"]').length`)], ['D:\\Sites\\intranet', 1], 'field and dialogs'));

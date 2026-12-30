@@ -44,6 +44,8 @@ public sealed class FileBrowserTests
         var all = (await Browse(api, "admin", root, extensions: [])).Body;
         Assert.Equal(["Alpha", "zeta", "a.key", "b.PEM", "index.html"], Names(all));
         Assert.DoesNotContain("secret content", all.ToJsonString());
+        var odd = await api.SendAsync(HttpMethod.Post, "/api/files/browse", new { path = root, extensions = new string?[] { null, ".key" } });
+        Assert.Equal(HttpStatusCode.OK, odd.StatusCode);
     }
 
     [Fact]
@@ -130,8 +132,64 @@ public sealed class FileBrowserTests
         Assert.Equal(HttpStatusCode.BadRequest, (await Browse(api, "operator", Path.Combine(root, "link"), website: true)).Status);
     }
 
+    /// <summary>
+    /// A link whose target passes through another link ends in the data folder, and a link leads to a share. Neither may be
+    /// shown to or opened by an operator, nor be saved as a root; the share must not even be contacted to find out.
+    /// </summary>
+    [Fact]
+    public async Task Links_through_links_and_links_to_shares_stay_closed_for_operators()
+    {
+        if (OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess) return; // symlinks need a privilege; CI has it
+        await using var api = ApiHost.Start();
+        var root = Site(api);
+        Directory.CreateSymbolicLink(Path.Combine(root, "Alpha", "mid"), api.Env.Paths.DataDir);
+        Directory.CreateSymbolicLink(Path.Combine(root, "chain"), Path.Combine(root, "Alpha", "mid", "logs"));
+        Directory.CreateSymbolicLink(Path.Combine(root, "share"), @"\\cpm-no-such-server.invalid\web");
+        Directory.CreateSymbolicLink(Path.Combine(root, "loop"), Path.Combine(root, "loop"));
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var names = Names((await Browse(api, "operator", root, website: true)).Body);
+        Assert.DoesNotContain("chain", names);
+        Assert.DoesNotContain("share", names);
+        foreach (var link in new[] { "chain", "share", Path.Combine("share", "deeper") })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await Browse(api, "operator", Path.Combine(root, link), website: true)).Status);
+            var save = await api.SendAsync(HttpMethod.Post, "/api/hosts", new { kind = "static", domains = new[] { "x.example.com" }, tls = "none", rootPath = Path.Combine(root, link) }, "operator");
+            Assert.True(save.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden, $"{link}: {save.StatusCode}");
+        }
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}: was the share contacted?");
+    }
+
+    [Fact]
+    public async Task Many_folders_beside_a_protected_one_are_listed_quickly()
+    {
+        await using var api = ApiHost.Start();
+        var root = api.Env.WebRoot("many");
+        var settings = api.Store.GetSettings<CaddyManager.Core.Models.CaddySettings>();
+        settings.CertificateStorePath = Path.Combine(root, "certs");
+        api.Store.SaveSettings(settings);
+        Directory.CreateDirectory(settings.CertificateStorePath);
+        for (var i = 0; i < 1500; i++) Directory.CreateDirectory(Path.Combine(root, "customer" + i));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var names = Names((await Browse(api, "operator", root, website: true)).Body);
+        Assert.Equal(1500, names.Length); // without the store
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"took {clock.Elapsed}");
+    }
+
+    [Theory]
+    [InlineData(@"/\fileserver\web")]
+    [InlineData(@"\/fileserver\web")]
+    public async Task Mixed_slashes_are_a_share_too(string path)
+    {
+        await using var api = ApiHost.Start();
+        Assert.Equal(HttpStatusCode.Forbidden, (await Browse(api, "operator", path, website: true)).Status);
+        var save = await api.SendAsync(HttpMethod.Post, "/api/hosts", new { kind = "static", domains = new[] { "x.example.com" }, tls = "none", rootPath = path }, "operator");
+        Assert.True(save.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden);
+    }
+
     [Theory]
     [InlineData("relative/path")]
+    [InlineData(@"/\?\C:\Windows")]
     [InlineData(@"\\?\C:\Windows")]
     [InlineData(@"\\fileserver")]
     [InlineData(@"C:\www\..\Windows")]

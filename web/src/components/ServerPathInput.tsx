@@ -70,9 +70,12 @@ function ServerPathDialog({
   const data = listing.data;
   const go = (path: string) => {
     setTyped(null);
-    setAt({ path, nearest: false });
+    if (path === at.path && !at.nearest) void listing.refetch();
+    else setAt({ path, nearest: false });
     list.current?.focus();
   };
+  // Text in the box that was not opened yet: "this folder" would be another one than the box shows.
+  const pending = typed !== null && typed.trim() !== (data?.path ?? '');
   const files = data?.entries.some((e) => !e.folder);
 
   return (
@@ -86,7 +89,7 @@ function ServerPathDialog({
         <>
           <Button onClick={onClose}>Cancel</Button>
           {pick === 'folder' && (
-            <Button variant="primary" disabled={!data || !!data.problem || listing.isFetching} onClick={() => data && onPick(data.path)}>
+            <Button variant="primary" disabled={!data || !!data.problem || listing.isFetching || pending} onClick={() => data && onPick(data.path)}>
               Use this folder
             </Button>
           )}
@@ -110,7 +113,7 @@ function ServerPathDialog({
               go(e.currentTarget.value.trim());
             }}
           />
-          <Button onClick={() => go((typed ?? at.path).trim())} disabled={typed === null}>
+          <Button onClick={() => go((typed ?? at.path).trim())} disabled={typed === null && !listing.isError}>
             Go
           </Button>
         </div>
@@ -152,6 +155,7 @@ function ServerPathDialog({
             <p className="p-6 text-center text-sm text-fg-subtle">{pick === 'folder' ? 'No folders in here.' : 'No folders or matching files in here.'}</p>
           )}
         </div>
+        {pending && <p className="text-xs text-fg-subtle">Select Go to open the path you entered.</p>}
         {data?.truncated && <p className="text-xs text-fg-subtle">Only the first {data.entries.length} entries are shown. Enter the path above to open a folder that is missing.</p>}
         {data?.problem && data.path !== '' && <p className="text-xs text-fg-subtle">{data.problem}</p>}
         {data && !data.problem && pick === 'file' && !files && data.entries.length > 0 && <p className="text-xs text-fg-subtle">No matching files in this folder.</p>}

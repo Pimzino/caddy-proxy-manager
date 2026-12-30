@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from './Button';
+import { FieldContext } from './Field';
 
 // Stack of open dialogs so Escape / focus trapping only affect the top-most one.
 const stack: string[] = [];
@@ -41,7 +42,12 @@ const sizes = {
 
 export function Dialog(props: DialogProps) {
   if (!props.open) return null;
-  return createPortal(<DialogInner {...props} />, document.body);
+  return createPortal(
+    <FieldContext.Provider value={null}>
+      <DialogInner {...props} />
+    </FieldContext.Provider>,
+    document.body,
+  );
 }
 
 function DialogInner({
