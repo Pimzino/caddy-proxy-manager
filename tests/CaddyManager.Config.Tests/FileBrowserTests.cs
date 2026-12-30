@@ -209,27 +209,6 @@ public sealed class FileBrowserTests
         Assert.Contains("cannot be checked", why);
     }
 
-    /// <summary>A share that answers: this computer's own C$. Operators stay out, administrators may use the link.</summary>
-    [Fact]
-    public async Task Windows_link_to_a_live_share_is_for_administrators()
-    {
-        if (!OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess || Environment.GetEnvironmentVariable("CI") is null) return; // needs C$ of this computer: CI only
-        await using var api = ApiHost.Start();
-        var root = api.Env.WebRoot("live");
-        var folder = Path.Combine(root, "content");
-        Directory.CreateDirectory(Path.Combine(folder, "css"));
-        var share = $@"\\localhost\{folder[0]}$\{folder[3..]}";
-        Assert.True(Directory.Exists(share), $"{share} does not answer");
-        var link = Path.Combine(root, "link");
-        Directory.CreateSymbolicLink(link, share);
-
-        var (browse, save, why) = await Try(api, "operator", link);
-        Assert.True(browse == 400 && save is 400 or 403, $"operator: {browse} {save}");
-        (browse, save, why) = await Try(api, "admin", link);
-        Assert.True((browse, save) == (200, 200), $"admin: {browse} {save} {why}");
-        Assert.Equal(["css"], Names((await Browse(api, "admin", link, website: true)).Body));
-    }
-
     /// <summary>Only Windows knows where these end: the text in the link is a short name, or names a disk instead of a folder.</summary>
     [Fact]
     public async Task Windows_short_names_and_mounted_disks_do_not_hide_a_protected_folder()

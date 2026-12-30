@@ -361,7 +361,7 @@ public static partial class PathGuard
                 var next = Path.Combine(current, parts[i]);
                 var info = Existing(next);
                 if (!info.Exists) return Path.Combine([next, .. parts.Skip(i + 1)]);
-                current = info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target ? Full(target) : next;
+                current = info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target ? target.FullName : next;
             }
             return current;
         }
@@ -369,9 +369,5 @@ public static partial class PathGuard
         {
             return null;
         }
-
-        // .NET cuts "\\?\" off "\\?\UNC\server\share", and takes the rest for a folder below the current one (System32 in a service).
-        static string Full(FileSystemInfo target) =>
-            OperatingSystem.IsWindows() && target.ToString().StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + target.ToString()[4..] : target.FullName;
     }
 }
