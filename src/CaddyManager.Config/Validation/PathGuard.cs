@@ -9,7 +9,7 @@ public sealed record PathProblem(int Status, string Message);
 /// <summary>
 /// Guards file system paths an operator/administrator can make Caddy (running as LocalSystem) read: static site roots
 /// and certificate files referenced by path. Paths are compared lexically in canonical form (Windows and Unix syntax
-/// are understood on every OS) and again after resolving symbolic links / junctions on the local machine.
+/// are understood on every OS, but Windows itself accepts no path without a drive) and again after resolving symbolic links / junctions on the local machine.
 /// </summary>
 public static partial class PathGuard
 {
@@ -37,22 +37,64 @@ public static partial class PathGuard
     {
         if (string.IsNullOrWhiteSpace(root)) return null;
         if (!TryCanonical(root, out var canon, out var error)) return new PathProblem(400, $"Root folder: {error}");
+        if (HasPlaceholder(root))
+            return new PathProblem(400, $"The root folder '{root.Trim()}' contains '{{'. Caddy would replace it with other text for each request, so the folder cannot be checked; enter the folder itself.");
         if (canon.Depth == 0)
             return new PathProblem(400, $"The root folder '{root.Trim()}' is a drive root. Serving a whole drive would expose every file on it; choose a dedicated folder such as D:\\www\\example.");
         if (canon.Style == Style.Unc && canon.UncShare is { } share && share.EndsWith('$'))
             return new PathProblem(400, $"The root folder '{root.Trim()}' is on the administrative share '{share}'. Use a dedicated share for web content.");
 
         // Also for UNC roots: the shared storage folder and the certificate store are often on a share.
+        var place = Locate(root, contactShares: isAdmin);
         foreach (var (dir, label) in ProtectedFolders(paths, certificateStore, sharedStorage))
         {
-            var relation = Relation(root, dir);
+            var relation = Relation(place.Forms, Locate(dir, contactShares: isAdmin).Forms);
             if (relation is null) continue;
             return new PathProblem(400,
                 $"The root folder '{root.Trim()}' is {relation} {label} ({dir}). Serving it would expose files the web server must never publish; choose a dedicated folder such as D:\\www\\example.");
         }
-        if (canon.Style == Style.Unc && !isAdmin)
+        // Also when a link on a local drive leads to the share.
+        if (!isAdmin && place.OnShare)
             return new PathProblem(403, "Only administrators can serve a static site from a network share (UNC path).");
+        if (place.Unclear)
+            return new PathProblem(400, $"The root folder '{root.Trim()}' is or passes through a link whose target cannot be checked. Enter the folder the link leads to.");
         return null;
+    }
+
+    /// <summary>
+    /// Which folders a file picker may open on the way to a static site root: every one <see cref="CheckStaticRoot"/>
+    /// accepts, plus those it only refuses for being a drive root or containing a protected folder. Protected folders stay
+    /// closed. The protected folders are looked up once and no share is contacted, so the result is cheap to ask for each
+    /// folder of a listing; a folder that is opened or chosen still goes through <see cref="CheckStaticRoot"/>.
+    /// </summary>
+    public static Func<string, bool> StaticRootBrowsing(AppPaths paths, string certificateStore, bool isAdmin, string? sharedStorage = null)
+    {
+        var protectedForms = ProtectedFolders(paths, certificateStore, sharedStorage).Select(p => p.Dir)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(d => Locate(d, contactShares: false).Forms).ToList();
+        return folder =>
+        {
+            if (!TryCanonical(folder, out _, out _) || HasPlaceholder(folder)) return false;
+            var place = Locate(folder, contactShares: false);
+            if (place.OnShare ? !isAdmin : place.Unclear) return false;
+            if (place.Forms.Any(f => f.UncShare?.EndsWith('$') == true)) return false;
+            return protectedForms.All(p => Relation(place.Forms, p) is null or "a parent of");
+        };
+    }
+
+    /// <summary>Why a path cannot be used at all (relative, '..', device path, short name, ...); null when its form is fine.</summary>
+    public static string? FormProblem(string path) => TryCanonical(path, out _, out var error) ? null : error;
+
+    /// <summary>Windows takes any two leading slashes for a UNC path, also "/\".</summary>
+    public static bool IsUnc(string path) => path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/';
+
+    /// <summary>Caddy expands {placeholders} in a root when a request arrives, also those a visitor controls.</summary>
+    private static bool HasPlaceholder(string path) => path.Contains('{');
+
+    /// <summary>A drive letter that stands for a share. Answered from the drive table, without contacting the share.</summary>
+    public static bool IsNetworkDrive(string path)
+    {
+        if (!OperatingSystem.IsWindows() || !DriveRegex().IsMatch(path)) return false;
+        return new DriveInfo(path[..1]).DriveType == DriveType.Network;
     }
 
     private static IEnumerable<(string Dir, string Label)> ProtectedFolders(AppPaths paths, string certificateStore, string? sharedStorage = null)
@@ -101,10 +143,11 @@ public static partial class PathGuard
     }
 
     /// <summary>"the same as" / "inside" / "a parent of" when the two folders overlap (lexically or after resolving links).</summary>
-    private static string? Relation(string candidate, string protectedDir)
+    private static string? Relation(string candidate, string protectedDir) =>
+        Relation(Locate(candidate, contactShares: true).Forms, Locate(protectedDir, contactShares: true).Forms);
+
+    private static string? Relation(List<Canon> candidates, List<Canon> protects)
     {
-        var candidates = Forms(candidate);
-        var protects = Forms(protectedDir);
         foreach (var c in candidates)
         {
             foreach (var p in protects)
@@ -144,17 +187,45 @@ public static partial class PathGuard
 
     // ------------------------------------------------------------------ canonical forms
 
-    private static List<Canon> Forms(string path)
+    /// <summary>Where a path leads.</summary>
+    /// <param name="Forms">Its canonical forms: as typed, and after following links.</param>
+    /// <param name="OnShare">It is a UNC path, or a link leads to one.</param>
+    /// <param name="Unclear">A link was followed, but where it ends is not known. Forms then says too little to allow anything.</param>
+    private sealed record Place(List<Canon> Forms, bool OnShare, bool Unclear);
+
+    /// <param name="contactShares">
+    /// False: a link to a share is recognised by its text alone. Following it would make this server sign in to another
+    /// computer, which only an administrator may cause.
+    /// </param>
+    private static Place Locate(string path, bool contactShares)
     {
-        var list = new List<Canon>();
-        if (TryCanonical(path, out var lex, out _)) list.Add(lex);
+        path = path.Trim();
+        // Only a protected folder from the settings can still have this form: a path to check was refused before.
+        if (IsDriveless(path)) path = Path.GetFullPath(path);
+        var forms = new List<Canon>();
+        bool Add(string? p)
+        {
+            if (p is null || !TryCanonical(p, out var canon, out _)) return false;
+            if (!forms.Contains(canon)) forms.Add(canon);
+            return true;
+        }
         // UNC paths are compared lexically only: probing a share for links can block for the SMB timeout when it is
         // unreachable, and this also runs during config generation.
-        if (lex.Style == Style.Unc && list.Count > 0) return list;
-        var resolved = ResolveLinks(path.Trim());
-        if (resolved is not null && TryCanonical(resolved, out var real, out _) && !list.Contains(real)) list.Add(real);
-        return list;
+        if (Add(path) && forms[0].Style == Style.Unc) return new Place(forms, true, false);
+
+        var networkDrive = IsNetworkDrive(path);
+        if (networkDrive && !contactShares) return new Place(forms, true, false);
+
+        var walk = WalkLinks(path);
+        if (!walk.Followed) return new Place(forms, networkDrive, false);
+        var known = Add(walk.Path) && !walk.Mounted;
+        // The system's own answer as well: it has the long name of C:\PROGRA~1 and the drive letter of a mounted disk.
+        if (!walk.OnShare || contactShares) known |= Add(FinalPath(path));
+        return new Place(forms, walk.OnShare || networkDrive, !known);
     }
+
+    /// <summary>"/folder" on Windows: a folder on whatever drive the reading process is on.</summary>
+    private static bool IsDriveless(string path) => OperatingSystem.IsWindows() && path.StartsWith('/') && !IsUnc(path);
 
     private static bool IsWithin(Canon child, Canon parent)
     {
@@ -172,8 +243,9 @@ public static partial class PathGuard
         var p = raw.Trim();
         if (p.Length == 0) { error = "the path is empty."; return false; }
         if (p.Any(char.IsControl)) { error = "the path contains control characters."; return false; }
-        if (p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal) ||
-            p.StartsWith("//?/", StringComparison.Ordinal) || p.StartsWith("//./", StringComparison.Ordinal) || p.StartsWith(@"\??\", StringComparison.Ordinal))
+        var prefixed = p.Replace('/', '\\');
+        if (prefixed.StartsWith(@"\\?\", StringComparison.Ordinal) || prefixed.StartsWith(@"\\.\", StringComparison.Ordinal) ||
+            prefixed.StartsWith(@"\??\", StringComparison.Ordinal))
         {
             error = @"device paths (\\?\ or \\.\) are not supported; use a normal drive letter or UNC path.";
             return false;
@@ -183,7 +255,7 @@ public static partial class PathGuard
         string prefix;
         string rest;
         string? share = null;
-        if (p.StartsWith(@"\\", StringComparison.Ordinal) || p.StartsWith("//", StringComparison.Ordinal))
+        if (IsUnc(p))
         {
             style = Style.Unc;
             var parts = p[2..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
@@ -198,7 +270,7 @@ public static partial class PathGuard
             prefix = char.ToLowerInvariant(p[0]) + @":\";
             rest = p[3..];
         }
-        else if (p.StartsWith('/'))
+        else if (p.StartsWith('/') && !IsDriveless(p))
         {
             style = Style.Unix;
             prefix = "/";
@@ -238,25 +310,79 @@ public static partial class PathGuard
         return true;
     }
 
-    /// <summary>Resolves symbolic links / junctions along a local path. Null when the path is not native to this OS or cannot be inspected.</summary>
-    internal static string? ResolveLinks(string native)
+    /// <param name="Path">Where the walk ended; null when it could not go on.</param>
+    /// <param name="Followed">A link or a mounted disk was met.</param>
+    /// <param name="Mounted">A disk mounted in a folder was met: the same folder may also have a drive letter.</param>
+    private sealed record Walk(string? Path, bool Followed, bool OnShare, bool Mounted);
+
+    /// <summary>
+    /// Follows symbolic links / junctions along a local path by the text stored in them, also those a link's own target
+    /// passes through. A link to a share ends the walk, so the share is not contacted.
+    /// </summary>
+    private static Walk WalkLinks(string native)
+    {
+        var links = 0;
+        var mounted = false;
+        try
+        {
+            if (!Path.IsPathFullyQualified(native)) return new Walk(null, false, false, false);
+            var (current, rest) = Split(Path.GetFullPath(native));
+            while (rest.TryPop(out var name))
+            {
+                var next = Path.Combine(current, name);
+                var info = Existing(next);
+                if (info.LinkTarget is not { } target)
+                {
+                    if (!info.Exists) return new Walk(Path.Combine([next, .. rest]), links > 0 || mounted, false, mounted);
+                    current = next;
+                    continue;
+                }
+                if (target.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase) || target.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase))
+                {
+                    mounted = true;
+                    current = next;
+                    continue;
+                }
+                if (++links > 63) return new Walk(null, true, false, mounted); // more than Windows follows: a loop
+                if (target.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) target = @"\\" + target[8..];
+                if (IsUnc(target)) return new Walk(Path.Combine([target, .. rest]), true, true, mounted);
+                (current, var inTarget) = Split(Path.GetFullPath(target, current));
+                foreach (var part in inTarget.Reverse()) rest.Push(part);
+            }
+            return new Walk(current, links > 0 || mounted, false, mounted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return new Walk(null, links > 0 || mounted, false, mounted);
+        }
+
+        static (string Root, Stack<string> Parts) Split(string full)
+        {
+            var root = Path.GetPathRoot(full)!;
+            return (root, new(full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Reverse()));
+        }
+    }
+
+    private static FileSystemInfo Existing(string path) => new DirectoryInfo(path) is { Exists: true } dir ? dir : new FileInfo(path);
+
+    /// <summary>
+    /// The path the operating system itself ends at, with long names; contacts a share when a link leads to one. Null when
+    /// the path is not native to this OS or cannot be inspected.
+    /// </summary>
+    private static string? FinalPath(string native)
     {
         try
         {
             if (!Path.IsPathFullyQualified(native)) return null;
             var full = Path.GetFullPath(native);
-            var root = Path.GetPathRoot(full);
-            if (string.IsNullOrEmpty(root)) return null;
-            var parts = full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
-            var current = root;
+            var current = Path.GetPathRoot(full)!;
+            var parts = full[current.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
             for (var i = 0; i < parts.Length; i++)
             {
                 var next = Path.Combine(current, parts[i]);
-                FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+                var info = Existing(next);
                 if (!info.Exists) return Path.Combine([next, .. parts.Skip(i + 1)]);
-                if (info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
-                    next = target.FullName;
-                current = next;
+                current = info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target ? target.FullName : next;
             }
             return current;
         }

@@ -103,6 +103,14 @@ const shots: Shot[] = [
   { name: 'add-user', path: '/users', ready: `__e2e.has('Priya Shah')`, act: openButton('Add user'), actReady: `${dialog} && __e2e.has('At least 12 characters.')`, crop: 'dialog' },
   { name: 'directory-settings', path: '/settings?tab=ldap', ready: `__e2e.has('Role mapping')`, crop: 'main', height: 1300 },
   { name: 'management-ui-settings', path: '/settings?tab=ui', ready: `__e2e.has('About this installation')`, crop: 'main', height: 1100 },
+  {
+    name: 'server-file-picker',
+    path: '/settings?tab=backup',
+    ready: `__e2e.has('Backups to keep')`,
+    act: `__e2e.set(__e2e.control('Folder'), 'D:\\\\'); await new Promise((r) => setTimeout(r, 100)); ${openButton('Browse')}`,
+    actReady: `${dialog} && __e2e.dialog().textContent.includes('Certificates')`,
+    crop: 'dialog',
+  },
   // Caddy
   { name: 'caddy-service', path: '/caddy/service', ready: `__e2e.has('Upstream health')`, crop: 'main' },
   { name: 'plugins', path: '/caddy/plugins', ready: `__e2e.has('Package catalog')`, crop: 'main' },

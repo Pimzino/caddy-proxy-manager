@@ -16,7 +16,8 @@ interface FieldCtx {
   describedBy?: string;
   invalid: boolean;
 }
-const FieldContext = createContext<FieldCtx | null>(null);
+/** Reset by Dialog: a dialog opened from inside a field is not part of it. */
+export const FieldContext = createContext<FieldCtx | null>(null);
 
 export interface FieldProps {
   label?: ReactNode;

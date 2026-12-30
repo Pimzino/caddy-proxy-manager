@@ -47,7 +47,7 @@ The search box also matches the target URL.
 - On, and the target has no query string: the requested path and query are added. With target `https://www.example.com`, a request for `/docs?x=1` goes to `https://www.example.com/docs?x=1`. A trailing `/` on the target is ignored.
 - On, and the target has its own query string: the requested path goes before the target's query, and the request's query is added after it with `&`. With target `https://example.com/p?src=old`, a request for `/docs?x=1` goes to `https://example.com/p/docs?src=old&x=1`.
 - The path is passed on exactly as the client sent it, including encoded characters.
-- Braces in the target, such as `{id}`, are sent literally. Caddy placeholders that start with `http.`, `env.`, `system.`, `time.` or `file.` are replaced.
+- Braces in the target, such as `{id}`, are sent literally. Caddy placeholders that start with `http.`, `env.`, `system.`, `time.` or `file.` are replaced. Only admins can add `{env.…}` and `{file.…}`.
 
 ## Things to know
 

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './client';
 import type {
+  BrowseInput,
+  BrowseResult,
   AddServerResult,
   RegenerateTokenResult,
   ClusterStatus,
@@ -646,6 +648,18 @@ export function useSaveNotificationSettings() {
   return useMutation({
     mutationFn: (s: NotificationSettingsInput) => api.put<unknown>('/api/settings/notifications', s),
     onSettled: () => void qc.invalidateQueries({ queryKey: qk.settings('notifications') }),
+  });
+}
+
+/** Folders and files on the server, for path fields. Never cached: the point is what is there now. */
+export function useBrowseFiles(input: BrowseInput) {
+  return useQuery({
+    queryKey: ['files', input],
+    queryFn: () => api.post<BrowseResult>('/api/files/browse', input),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 

@@ -6,6 +6,7 @@ import { backupSettingsInput } from '@/api/settings';
 import type { BackupFile, BackupSettings, BackupSettingsInput } from '@/api/types';
 import { useFeedback } from '@/components/feedback';
 import { SecretInput, secretPayload } from '@/components/SecretInput';
+import { ServerPathInput } from '@/components/ServerPathInput';
 import {
   Button,
   Callout,
@@ -125,7 +126,7 @@ function ScheduleForm({ settings }: { settings: BackupSettings }) {
               error={errors.directory}
               hint="Leave empty for the default backups folder under ProgramData. A share must grant write access to this computer’s account (DOMAIN\SERVER$). Keep copies off this server."
             >
-              <Input mono placeholder="\\nas01\backups\web-proxy01" value={form.directory ?? ''} onChange={(e) => set('directory', e.target.value)} />
+              <ServerPathInput pick="folder" placeholder="\\nas01\backups\web-proxy01" value={form.directory} onValueChange={(v) => set('directory', v)} />
             </Field>
             <Field
               label="Encryption password"

@@ -119,7 +119,7 @@ The files are referenced, not copied. Renew them in place and the manager picks 
 | Certificate path | — | Full path of the PEM certificate chain, for example `\\fileserver\pki\web01\fullchain.pem`. |
 | Private key path | — | Full path of the unencrypted PEM key, for example `\\fileserver\pki\web01\privkey.pem`. |
 
-- Paths must be absolute: a local path or a UNC share.
+- Paths must be absolute: a local path or a UNC share. Select **Browse** to [choose a file on the server](management-ui.md#choose-a-file-or-folder-on-the-server).
 - Allowed extensions are `.pem`, `.crt`, `.cer` and `.key`.
 - On a share, grant read access to the server's computer account (`DOMAIN\SERVER$`).
 - Files inside the manager's data folder (`C:\ProgramData\CaddyProxyManager`) are refused, except in the certificate

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using CaddyManager.Config.Certificates;
 using CaddyManager.Config.Validation;
 using CaddyManager.Core;
@@ -70,6 +72,8 @@ internal static class EndpointSecurity
         if (!isAdmin && AdvancedRoutesChanged(host.AdvancedRoutesJson, existing?.AdvancedRoutesJson))
             return Forbidden("Only administrators can add or change advanced routes (raw Caddy JSON), because they bypass the manager's safety checks.");
 
+        if (await CheckPlaceholdersAsync(http, host, existing) is { } denied) return denied;
+
         // SRV records name their own ports, so they could lead to the Caddy admin API, which no check here can foresee.
         if (!isAdmin && SrvUpstreams(host).Except(existing is null ? [] : SrvUpstreams(existing)).Any())
             return Forbidden("Only administrators can add or change upstreams from SRV records, because the records can point to any port, including Caddy's admin API on this server.");
@@ -99,6 +103,37 @@ internal static class EndpointSecurity
         foreach (var (field, message) in TargetProblems(host, Guard(store, includeUi: !isAdmin)))
             v.Add(fieldPrefix + field, message);
         return v.IsValid ? null : v.ToResult();
+    }
+
+    /// <summary>
+    /// Caddy replaces {file.*} and {env.*} by a file or a variable of this server, which it reads as LocalSystem. Only
+    /// administrators may add one, in any text of a host, stream or access list; an existing one stays while its field does.
+    /// {env.*} is allowed in the paths a request is compared with, where its value is not shown.
+    /// </summary>
+    public static async Task<IResult?> CheckPlaceholdersAsync<T>(HttpContext http, T next, T? existing) where T : class
+    {
+        var added = ServerPlaceholders(next).Except(existing is null ? [] : ServerPlaceholders(existing)).Any();
+        return added && !await IsAdminAsync(http)
+            ? Forbidden("Only administrators can add or change the placeholders {file.…} and {env.…}, because they show files and variables of this server.")
+            : null;
+    }
+
+    private static List<(string Field, string Text)> ServerPlaceholders<T>(T item)
+    {
+        var found = new List<(string, string)>();
+        Walk(JsonSerializer.SerializeToNode(item, JsonDefaults.Api), "", "");
+        return found;
+
+        void Walk(JsonNode? node, string field, string name)
+        {
+            if (node is JsonObject o)
+                foreach (var (key, value) in o) Walk(value, field + "." + key, key);
+            else if (node is JsonArray a)
+                foreach (var value in a) Walk(value, field, name);
+            else if (node?.GetValueKind() == JsonValueKind.String && node.GetValue<string>() is var text
+                     && WebsiteValidation.ShowsServerData(text, exceptVariables: name is "path" or "urlPattern"))
+                found.Add((field, text));
+        }
     }
 
     private static bool SameMap(Dictionary<string, string> a, Dictionary<string, string>? b) =>

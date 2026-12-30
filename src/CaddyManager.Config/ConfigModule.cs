@@ -61,6 +61,7 @@ public static class ConfigModule
         SettingsEndpoints.Map(app);
         ConfigEndpoints.Map(app);
         CaddyfileImportEndpoints.Map(app);
+        FileBrowserEndpoints.Map(app);
         return app;
     }
 }

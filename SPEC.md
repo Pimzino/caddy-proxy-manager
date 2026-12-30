@@ -314,7 +314,9 @@ ManagerVersion, ManagerLatestVersion, ManagerLatestUrl, ManagerUpdateAvailable`;
 - Operators may NOT: set/change `AdvancedRoutesJson` (admin only — 403 when an operator changes it), point Static
   `RootPath` at/inside DataDir, the Caddy storage dir, the certificate store, a drive root, %WINDIR%, %ProgramFiles%
   (400 for everyone; UNC roots admin-only), or target the Caddy admin endpoint / manager UI ports on loopback with
-  an upstream or stream (400 for everyone).
+  an upstream or stream (400 for everyone). A static root needs a drive or share and no `{placeholder}` (400 for
+  everyone). `{file.*}` and `{env.*}` in any text of a host, stream or access list are admin-only (403 when an operator
+  adds or changes one; `{env.*}` is allowed in paths).
 - Certificate path-based sources (`/path`, `/pfx-path`, `/windows-store`, JSON re-point) are admin-only; only
   `.pem .crt .cer .key .pfx .p12` extensions; never inside DataDir except the configured certificate store; generic
   "cannot read" errors.
@@ -329,6 +331,7 @@ ManagerVersion, ManagerLatestVersion, ManagerLatestUrl, ManagerUpdateAvailable`;
 | Config | GET | /api/certificates/windows-store?location=LocalMachine&store=My | admin; `[{ thumbprint, subject, dnsNames[], issuer, notBefore, notAfter, hasPrivateKey, exportable, template? }]` (non-Windows: `[]`) |
 | Config | POST | /api/certificates/windows-store | admin; `{ name?, storeLocation?, storeName?, thumbprint? , subject? }` (exactly one of thumbprint/subject) → `{item, apply}`; exported to PEM; re-synced every 15 min and on `/sync` (follows AD CS autoenrollment renewals when `subject` is used) |
 | Config | POST | /api/certificates/{id}/sync | operator; re-read/re-export now → `{item, apply}` |
+| Config | POST | /api/files/browse | operator with `website: true`, otherwise admin; `{ path?, website, extensions?, nearest }` → `{ path, parent?, problem?, entries: [{ name, path, folder }], truncated }`; names on this server for the path fields, never contents. `website` leaves out what `PathGuard.CheckStaticRoot` refuses; UNC is admin only; POST for the CSRF header |
 | Config | POST | /api/config/caddyfile/import | admin; `{ caddyfile }` → `{ drafts: SiteHost[], unmapped: string[], warnings: string[] }` (nothing saved) |
 | Config | POST | /api/config/caddyfile/import/commit | admin; `{ hosts: SiteHost[] }` → `{ created: number, apply }` (transactional, 409 on domain conflicts) |
 | Platform | POST | /api/caddy/binary/upload | admin; multipart `file` (caddy.exe or official release .zip), optional `sha512` → JobInfo (offline/air-gapped install through the verified swap pipeline) |

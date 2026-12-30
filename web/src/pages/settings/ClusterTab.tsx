@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn';
 import { useFeedback } from '@/components/feedback';
 import { SecretInput } from '@/components/SecretInput';
 import { SecretJsonInput } from '@/components/SecretJsonInput';
+import { ServerPathInput } from '@/components/ServerPathInput';
 import {
   Badge,
   Button,
@@ -411,7 +412,7 @@ function StorageForm({ settings, role }: { settings: CaddySettings; role?: Clust
                     </>
                   }
                 >
-                  <Input mono placeholder="\\fs01\caddy$\storage" value={form.storagePath ?? ''} onChange={(e) => set('storagePath', e.target.value)} />
+                  <ServerPathInput pick="folder" placeholder="\\fs01\caddy$\storage" value={form.storagePath} onValueChange={(v) => set('storagePath', v)} />
                 </Field>
                 {copyNote && (
                   <Callout tone="info">

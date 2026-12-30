@@ -23,7 +23,7 @@ The search box also matches the root folder.
 
 | Field | Default | Description |
 |---|---|---|
-| Root folder | empty | Required. An absolute local path or UNC share that holds the site's files. |
+| Root folder | empty | Required. An absolute local path or UNC share that holds the site's files. Select **Browse** to [choose it on the server](management-ui.md#choose-a-file-or-folder-on-the-server). |
 | Directory browsing | off | Lists the folder contents when a folder has no index file. |
 | Time format of plain-text listings | empty | Shown with **Directory browsing** on. How plain-text listings write the time a file was changed. Empty uses Caddy's format, such as `November 5, 2026 at 09:30:12`. See [Plain-text listings](#plain-text-listings). |
 | Single-page application fallback | off | Serves `/index.html` for paths that do not exist, so client-side routes work. |
@@ -94,7 +94,7 @@ curl.exe -H "Accept: text/plain" https://downloads.corp.example.com/
 Caddy runs as the LocalSystem account, so it reads the folder as the computer.
 
 - For a share, enter the UNC path, such as `\\fileserver\web\intranet`, and grant read access to the computer account (`DOMAIN\SERVER$`).
-- Only admins can set a UNC path. An operator can edit a static site whose UNC root an admin set, as long as the root stays the same.
+- Only admins can set a UNC path, or a drive letter that is mapped to a share. An operator can edit a static site whose UNC root an admin set, as long as the root stays the same.
 
 These roots are refused for everyone:
 
@@ -103,9 +103,9 @@ These roots are refused for everyone:
 - the Windows folder, the Program Files folders and the Caddy Proxy Manager program folder;
 - the Caddy Proxy Manager data folder, Caddy's storage folder, the certificate store and the shared Caddy storage folder of a cluster;
 - any folder inside or above one of those folders;
-- relative paths, paths with `..`, short names such as `PROGRA~1`, and device paths that start with `\\?\` or `\\.\`.
+- paths without a drive letter such as `/sites`, relative paths, paths with `..`, paths with a placeholder (`{…}`), short names such as `PROGRA~1`, and device paths that start with `\\?\` or `\\.\`.
 
-Symbolic links and junctions on local drives are resolved before the check.
+Symbolic links and junctions on local drives are resolved before the check. A link that leads to a share counts as a UNC path. A root is refused when it contains a link whose target cannot be checked, for example a link that leads back to itself; enter the folder the link leads to instead.
 
 > [!NOTE]
 > If a root becomes one of these folders later, for example after the certificate store moves, the site answers `403` with "403 Forbidden - this folder may not be served" until you change the root folder.

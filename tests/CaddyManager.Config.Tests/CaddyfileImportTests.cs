@@ -58,7 +58,7 @@ public sealed class CaddyfileImportTests
         }
 
         static.example.com {
-        	root * /srv/www
+        	root * D:/srv/www
         	try_files {path} /index.html
         	file_server browse
         }
@@ -73,7 +73,7 @@ public sealed class CaddyfileImportTests
         }
 
         php.example.com {
-        	root * /srv/php
+        	root * D:/srv/php
         	php_fastcgi 127.0.0.1:9000
         	file_server
         }
@@ -180,7 +180,7 @@ public sealed class CaddyfileImportTests
 
         var stat = Draft(r, "static.example.com");
         Assert.Equal(HostKind.Static, stat.Kind);
-        Assert.Equal("/srv/www", stat.RootPath);
+        Assert.Equal("D:/srv/www", stat.RootPath);
         Assert.True(stat.Browse);
         Assert.True(stat.SpaFallback);
         Assert.Null(stat.AdvancedRoutesJson);
@@ -197,7 +197,7 @@ public sealed class CaddyfileImportTests
 
         var php = Draft(r, "php.example.com");
         Assert.Equal(HostKind.Static, php.Kind);
-        Assert.Equal("/srv/php", php.RootPath);
+        Assert.Equal("D:/srv/php", php.RootPath);
         Assert.Null(php.AdvancedRoutesJson);
         Assert.Equal("127.0.0.1:9000", Assert.Single(php.Php!.Addresses));
 
@@ -212,7 +212,7 @@ public sealed class CaddyfileImportTests
         await using var api = ApiHost.Start(installBinary: true);
         var (r, _) = await ImportAsync(api, """
             php.example.com {
-            	root * /srv/php
+            	root * D:/srv/php
             	request_body {
             		max_size 10MB
             	}
@@ -246,7 +246,7 @@ public sealed class CaddyfileImportTests
             	}
             }
             tpl.example.com {
-            	root * /srv/t
+            	root * D:/srv/t
             	templates {
             		between [[ ]]
             	}
@@ -288,7 +288,7 @@ public sealed class CaddyfileImportTests
             x => Assert.Equal(("/a/*", "/b{http.request.uri}"), (x.Paths.Single(), x.Target)));
         Assert.Contains("strip_path_prefix", php.AdvancedRoutesJson);
         Assert.Collection(php.ErrorPages,
-            x => Assert.Equal(("404,410", ErrorPageKind.File, "/srv/php/404.html"), (x.Status, x.Kind, x.FilePath)),
+            x => Assert.Equal(("404,410", ErrorPageKind.File, "D:/srv/php/404.html"), (x.Status, x.Kind, x.FilePath)),
             x => Assert.Equal(("5xx", ErrorPageKind.Text, "Sorry {http.error.status_code}"), (x.Status, x.Kind, x.Body)));
 
         var tpl = Draft(r, "tpl.example.com");
@@ -349,7 +349,7 @@ public sealed class CaddyfileImportTests
             	}
             }
             tpl.example.com {
-            	root * /srv/t
+            	root * D:/srv/t
             	uri query -a
             	uri replace /x /y
             	templates

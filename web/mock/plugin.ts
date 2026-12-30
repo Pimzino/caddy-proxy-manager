@@ -45,6 +45,7 @@ import {
   type MockJob,
   type MockState,
 } from './fixtures.ts';
+import { browseFiles } from './files.ts';
 import { pluginsOutsideBuild } from '../src/lib/plugins.ts';
 import { installedManagerVersion, managerUpdateInfo, syncManagerOverview } from './manager-update.ts';
 import { round3ServersRoutes } from './round3-servers.ts';
@@ -1069,6 +1070,7 @@ const routes: [string, string, Handler][] = [
     audit(s, 'updated', 'settings', 'Updates');
     return ok(s.binarySettings);
   }],
+  ['POST', '/api/files/browse', (c, s) => browseFiles({ HttpError, ok, noContent }, requireRole(s, 'operator').role === 'admin', c)],
   ['GET', '/api/settings/notifications', (_c, s) => {
     requireRole(s, 'admin');
     return ok(stripSecret(stripSecret(s.notificationSettings, 'smtpPassword'), 'oAuthClientSecret'));

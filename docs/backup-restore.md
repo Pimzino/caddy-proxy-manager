@@ -57,7 +57,7 @@ Each file is named `caddy-proxy-manager-<SERVER>-<yyyyMMdd-HHmmss>.zip`.
 
 ### Choosing a folder
 
-- The folder must be an absolute path or a UNC share. Mapped drive letters do not work.
+- The folder must be an absolute path or a UNC share. Select **Browse** to [choose it on the server](management-ui.md#choose-a-file-or-folder-on-the-server). Mapped drive letters do not work.
 - It cannot be inside `C:\ProgramData\CaddyProxyManager`, except in the default `backups` folder. Otherwise each backup would include the previous ones.
 - When you change the folder, the manager writes and deletes a test file there. If that fails, the folder is not saved and the error tells you why.
 - Keep copies off the server. A backup on the same disk does not help if the server is lost.
