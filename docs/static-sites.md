@@ -105,7 +105,7 @@ These roots are refused for everyone:
 - any folder inside or above one of those folders;
 - relative paths, paths with `..`, short names such as `PROGRA~1`, and device paths that start with `\\?\` or `\\.\`.
 
-Symbolic links and junctions on local drives are resolved before the check. A link that leads to a share counts as a UNC path.
+Symbolic links and junctions on local drives are resolved before the check. A link that leads to a share counts as a UNC path. A root is refused when it contains a link whose target cannot be checked, for example a link that leads back to itself; enter the folder the link leads to instead.
 
 > [!NOTE]
 > If a root becomes one of these folders later, for example after the certificate store moves, the site answers `403` with "403 Forbidden - this folder may not be served" until you change the root folder.
